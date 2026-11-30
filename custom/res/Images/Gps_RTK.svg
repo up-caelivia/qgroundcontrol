@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="svg3852" xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" version="1.1" viewBox="0 0 72 72">
+  <!-- Generator: Adobe Illustrator 30.8.1, SVG Export Plug-In . SVG Version: 2.1.4 Build 1)  -->
+  <defs>
+    <style>
+      .st0 {
+        stroke-width: 1.18px;
+      }
+
+      .st0, .st1, .st2, .st3, .st4, .st5, .st6 {
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .st0, .st1, .st7 {
+        fill: #fff;
+      }
+
+      .st0, .st1, .st3, .st4 {
+        stroke: #fff;
+      }
+
+      .st1 {
+        stroke-width: 1.18px;
+      }
+
+      .st8, .st7 {
+        isolation: isolate;
+      }
+
+      .st2 {
+        stroke: #224a80;
+        stroke-width: 3px;
+      }
+
+      .st2, .st3, .st4, .st5, .st6 {
+        fill: none;
+      }
+
+      .st7 {
+        font-family: Raleway-Bold, Raleway;
+        font-size: 20px;
+        font-weight: 700;
+      }
+
+      .st3 {
+        stroke-width: 3.53px;
+      }
+
+      .st4 {
+        stroke-width: 3.06px;
+      }
+
+      .st5 {
+        stroke-width: .25px;
+      }
+
+      .st5, .st6 {
+        stroke: #eb008b;
+      }
+
+      .st6 {
+        stroke-width: .25px;
+      }
+
+      .st9 {
+        display: none;
+      }
+    </style>
+  </defs>
+  <sodipodi:namedview id="namedview3929" bordercolor="#666666" borderopacity="1" gridtolerance="10" guidetolerance="10" inkscape:current-layer="svg3852" inkscape:cx="55" inkscape:cy="55" inkscape:pageopacity="0" inkscape:pageshadow="2" inkscape:window-height="480" inkscape:window-width="640" inkscape:zoom="11.136364" objecttolerance="10" pagecolor="#808080" showgrid="false"/>
+  <g id="Layer_2_copy_4" class="st9">
+    <g id="g3861">
+      <rect id="rect3863" class="st5" x="-36.1" y="-131.3" width="56.3" height="56.3"/>
+      <circle id="circle3865" class="st6" cx="-8" cy="-103.21" r="28.2"/>
+    </g>
+    <g id="g3867">
+      <rect id="rect3869" class="st5" x="28.3" y="-131.3" width="56.3" height="56.3"/>
+      <circle id="circle3871" class="st5" cx="56.5" cy="-103.2" r="28.2"/>
+    </g>
+    <g id="g3873">
+      <rect id="rect3875" class="st5" x="91.5" y="-131.3" width="56.3" height="56.3"/>
+      <circle id="circle3877" class="st5" cx="119.7" cy="-103.2" r="28.2"/>
+    </g>
+  </g>
+  <g>
+    <rect id="rect3882" class="st1" x="1.25" y="41.89" width="17.49" height="8.7" transform="translate(-29.77 20.61) rotate(-45)"/>
+    <rect id="rect3884" class="st1" x="29.06" y="14.14" width="17.49" height="8.7" transform="translate(-2 32.15) rotate(-45)"/>
+    <path id="path3886" class="st0" d="M13.05,21.51c-2.51,2.51-2.51,6.74,0,9.25l12.39,12.31,9.25-9.25-12.31-12.31c-2.59-2.51-6.74-2.51-9.33,0Z" inkscape:connector-curvature="0"/>
+    <path id="path3888" class="st0" d="M30.06,38.53c-3.37,3.37-3.37,8.93,0,12.31l12.31-12.31c-3.37-3.37-8.93-3.37-12.31,0Z" inkscape:connector-curvature="0"/>
+    <path id="path3890" class="st4" d="M31.4,56.72c4.47,4.47,11.76,4.47,16.23,0s4.47-11.76,0-16.23" inkscape:connector-curvature="0"/>
+    <path id="path3892" class="st4" d="M35.47,51.31c1.96,1.96,5.01,1.96,6.98,0s1.96-5.01,0-6.98" inkscape:connector-curvature="0"/>
+    <line id="line3894" class="st3" x1="16.18" y1="40.02" x2="19.32" y2="36.96"/>
+    <line id="line3896" class="st3" x1="28.58" y1="27.71" x2="31.64" y2="24.65"/>
+    <g>
+      <g class="st8">
+        <g class="st8">
+          <g class="st8">
+            <text class="st7" transform="translate(58.31 22.92)"><tspan x="0" y="0">R</tspan></text>
+          </g>
+        </g>
+      </g>
+      <text class="st7" transform="translate(58.31 42.26)"><tspan x="0" y="0">T</tspan></text>
+      <text class="st7" transform="translate(58.31 61.59)"><tspan x="0" y="0">K</tspan></text>
+    </g>
+  </g>
+  <g id="Layer_2_copy_2" class="st9">
+    <g id="g3905">
+      <rect id="rect3907" class="st5" x="-36.1" y="-26.7" width="56.3" height="56.3"/>
+      <circle id="circle3909" class="st6" cx="-8" cy="1.5" r="28.2"/>
+    </g>
+    <g id="g3911">
+      <rect id="rect3913" class="st5" x="28.3" y="-26.7" width="56.3" height="56.3"/>
+      <circle id="circle3915" class="st5" cx="56.5" cy="1.5" r="28.2"/>
+    </g>
+    <g id="g3917">
+      <rect id="rect3919" class="st5" x="91.5" y="-26.7" width="56.3" height="56.3"/>
+      <circle id="circle3921" class="st5" cx="119.7" cy="1.5" r="28.2"/>
+    </g>
+  </g>
+  <g id="Layer_6" class="st9">
+    <polygon id="polygon3927" class="st2" points="-14.6 1.2 -19.5 1.2 -19.5 42.2 3.4 42.2 3.4 1.2 -1.5 1.2 -1.5 -5.3 -14.6 -5.3 -14.6 1.2"/>
+  </g>
+</svg>

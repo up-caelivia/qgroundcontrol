@@ -32,6 +32,7 @@ Item {
 
     property bool showIndicator: true
     property var _activeVehicle: QGroundControl.multiVehicleManager.activeVehicle
+    property var _actualLock: _activeVehicle ? _activeVehicle.gps.lock.rawValue : -1
 
     Component {
         id: gpsInfo
@@ -85,7 +86,9 @@ Item {
         width:              height
         anchors.top:        parent.top
         anchors.bottom:     parent.bottom
-        source:             "/qmlimages/Gps.svg"
+        source:             _actualLock >= 5
+                            ? "/custom/img/Gps_RTK.svg"
+                            : "/qmlimages/Gps.svg"
         fillMode:           Image.PreserveAspectFit
         sourceSize.height:  height
         opacity:            (_activeVehicle && _activeVehicle.gps.count.value >= 0) ? 1 : 0.5

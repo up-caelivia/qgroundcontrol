@@ -15,6 +15,7 @@
         <file alias="buttonMAP.svg">res/Images/buttonMAP.svg</file>
         <file alias="buttonCAM.svg">res/Images/buttonCAM.svg</file>
         <file alias="buttonCamera.svg">res/Images/buttonCamera.svg</file>
+        <file alias="Gps_RTK.svg">res/Images/Gps_RTK.svg</file>
     </qresource>
     <qresource prefix="/qmlimages">
         <file alias="vehicleArrowOpaque.svg">res/Images/Puntatore1.svg</file>
