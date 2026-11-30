@@ -29,6 +29,12 @@
 #include <qt_windows.h>
 #endif
 
+#ifdef Q_OS_ANDROID
+#include "Configuration/DataProtector.h"
+#endif
+
+#include <cstring>
+
 namespace {
 
 constexpr qint64 MaxDocumentBytes = 1024 * 1024;
@@ -152,6 +158,93 @@ DocumentStatus documentStatus(const QString& path, QString& error)
 #endif
 }
 
+#ifdef Q_OS_ANDROID
+
+constexpr char configurationKeyId[] = "qgc.configuration.store";
+
+constexpr int nonceSize = 12;
+constexpr int authenticationTagSize = 16;
+constexpr int encryptedOverhead = nonceSize + authenticationTagSize;
+
+QByteArray configurationContext(const QString& documentKey)
+{
+    return QByteArrayLiteral("qgc.configuration.store:")
+        + documentKey.toUtf8();
+}
+
+#endif
+
+#ifdef Q_OS_ANDROID
+bool encryptDocument(
+    const QString& documentKey,
+    const QByteArray& json,
+    QByteArray& encryptedDocument,
+    QString& error);
+
+bool decryptDocument(
+    const QString& documentKey,
+    const QByteArray& encryptedDocument,
+    QByteArray& json,
+    QString& error);
+
+bool ensureKey(const QString& directory, QString& error)
+{
+    const DataProtector protector(QString::fromLatin1(configurationKeyId));
+    const auto status = protector.keyStatus();
+    if (status == DataProtector::Result::Success) {
+        return true;
+    }
+    if (status != DataProtector::Result::KeyMissing) {
+        error = QObject::tr("The configuration encryption service is unavailable.");
+        return false;
+    }
+    const QDir dir(directory);
+    if (!QFileInfo(directory).isReadable()) {
+        error = QObject::tr("Cannot inspect the configuration directory.");
+        return false;
+    }
+    const QStringList files = dir.entryList(
+        {QStringLiteral("*.enc")},
+        QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+    if (!files.isEmpty()) {
+        error = QObject::tr("An encrypted configuration exists, but its key is missing.");
+        return false;
+    }
+    if (protector.initializeKey() != DataProtector::Result::Success) {
+        error = QObject::tr("Cannot initialize the configuration encryption key.");
+        return false;
+    }
+    return true;
+}
+#endif
+
+bool writeDocument(const QString& path, const QByteArray& bytes, QString& error)
+{
+    QSaveFile file(path);
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly)) {
+        error = QObject::tr("Cannot open the configuration document for writing.");
+        return false;
+    }
+#ifdef Q_OS_UNIX
+    if (!file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
+        file.cancelWriting();
+        error = QObject::tr("Cannot restrict configuration-file permissions.");
+        return false;
+    }
+#endif
+    if (file.write(bytes) != bytes.size()) {
+        file.cancelWriting();
+        error = QObject::tr("Cannot write the complete configuration document.");
+        return false;
+    }
+    if (!file.commit()) {
+        error = QObject::tr("Cannot commit the configuration document.");
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 JsonConfigurationStore::JsonConfigurationStore(const QString& directory)
@@ -224,7 +317,11 @@ bool JsonConfigurationStore::_preparePath(
         _lock = std::move(lock);
     }
 
+#ifdef Q_OS_ANDROID
+    path = QDir(_directory).filePath(key + QStringLiteral(".enc"));
+#else
     path = QDir(_directory).filePath(key + QStringLiteral(".json"));
+#endif
     return true;
 }
 
@@ -235,11 +332,14 @@ ConfigurationStoreInterface::ReadResult JsonConfigurationStore::read(
 {
     error.clear();
     QByteArray bytes;
+    QMutexLocker locker(&_mutex);
+    QString path;
+#ifdef Q_OS_ANDROID
+    bool migrating = false;
+    QString legacyPath;
+#endif
 
     {
-        QMutexLocker locker(&_mutex);
-        QString path;
-
         if (!_preparePath(key, path, error)) {
             return ReadResult::Error;
         }
@@ -251,17 +351,37 @@ ConfigurationStoreInterface::ReadResult JsonConfigurationStore::read(
         }
 
         if (status == DocumentStatus::Missing) {
+#ifdef Q_OS_ANDROID
+            legacyPath = QDir(_directory).filePath(key + QStringLiteral(".json"));
+            const DocumentStatus legacyStatus = documentStatus(legacyPath, error);
+            if (legacyStatus == DocumentStatus::Error) {
+                return ReadResult::Error;
+            }
+            if (legacyStatus == DocumentStatus::Missing) {
+                return ReadResult::NotFound;
+            }
+            migrating = true;
+#else
             return ReadResult::NotFound;
+#endif
         }
 
+#ifdef Q_OS_ANDROID
+        QFile file(migrating ? legacyPath : path);
+#else
         QFile file(path);
+#endif
 
         if (!file.open(QIODevice::ReadOnly)) {
             error = QObject::tr("Cannot open the configuration document.");
             return ReadResult::Error;
         }
 
+#ifdef Q_OS_ANDROID
+        bytes = file.read(MaxDocumentBytes + encryptedOverhead + 1);
+#else
         bytes = file.read(MaxDocumentBytes + 1);
+#endif
 
         if (file.error() != QFileDevice::NoError) {
             error = QObject::tr("Cannot read the configuration document.");
@@ -269,28 +389,69 @@ ConfigurationStoreInterface::ReadResult JsonConfigurationStore::read(
         }
     }
 
+#ifdef Q_OS_ANDROID
+    if (bytes.size() > MaxDocumentBytes + encryptedOverhead) {
+#else
     if (bytes.size() > MaxDocumentBytes) {
+#endif
+        error = QObject::tr("The configuration document is too large.");
+        return ReadResult::Error;
+    }
+
+    QByteArray candidate = bytes;
+#ifdef Q_OS_ANDROID
+
+    if (!migrating && !decryptDocument(key, bytes, candidate, error)) {
+        return ReadResult::Error;
+    }
+
+#endif
+
+    if (candidate.size() > MaxDocumentBytes) {
         error = QObject::tr("The configuration document is too large.");
         return ReadResult::Error;
     }
 
     QJsonParseError parseError;
-    const QJsonDocument json = QJsonDocument::fromJson(bytes, &parseError);
+    const QJsonDocument json = QJsonDocument::fromJson(candidate, &parseError);
 
     if (parseError.error != QJsonParseError::NoError || !json.isObject()) {
         error = QObject::tr("The configuration document contains invalid JSON.");
         return ReadResult::Error;
     }
 
-    const QVariantMap candidate = json.object().toVariantMap();
+    const QVariantMap parsedDocument = json.object().toVariantMap();
 
-    if (!isJsonCompatible(candidate)) {
+    if (!isJsonCompatible(parsedDocument)) {
         error = QObject::tr(
             "The configuration document exceeds the supported structure.");
         return ReadResult::Error;
     }
 
-    document = candidate;
+#ifdef Q_OS_ANDROID
+    if (migrating) {
+        QByteArray encrypted;
+        if (!ensureKey(_directory, error)
+            || !encryptDocument(key, candidate, encrypted, error)
+            || !writeDocument(path, encrypted, error)) {
+            return ReadResult::Error;
+        }
+    }
+
+    if (legacyPath.isEmpty()) {
+        legacyPath = QDir(_directory).filePath(key + QStringLiteral(".json"));
+    }
+    const DocumentStatus legacyStatus = documentStatus(legacyPath, error);
+    if (legacyStatus == DocumentStatus::Error) {
+        return ReadResult::Error;
+    }
+    if (legacyStatus == DocumentStatus::Present && !QFile::remove(legacyPath)) {
+        error = QObject::tr("Cannot remove the previous configuration document.");
+        return ReadResult::Error;
+    }
+#endif
+
+    document = parsedDocument;
     return ReadResult::Loaded;
 }
 
@@ -316,44 +477,31 @@ bool JsonConfigurationStore::write(
         return false;
     }
 
+    QByteArray candidate = bytes;
+
     QMutexLocker locker(&_mutex);
     QString path;
 
-    if (!_preparePath(key, path, error)
-        || documentStatus(path, error) == DocumentStatus::Error) {
+    if (!_preparePath(key, path, error)) {
         return false;
     }
 
-    QSaveFile file(path);
-    file.setDirectWriteFallback(false);
+    const DocumentStatus status = documentStatus(path, error);
 
-    if (!file.open(QIODevice::WriteOnly)) {
-        error = QObject::tr(
-            "Cannot open the configuration document for writing.");
+    if (status == DocumentStatus::Error) {
         return false;
     }
 
-#ifdef Q_OS_UNIX
-    if (!file.setPermissions(
-            QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
-        file.cancelWriting();
-        error = QObject::tr("Cannot restrict configuration-file permissions.");
+#ifdef Q_OS_ANDROID
+
+    if (!ensureKey(_directory, error)
+        || !encryptDocument(key, bytes, candidate, error)) {
         return false;
     }
+
 #endif
 
-    if (file.write(bytes) != bytes.size()) {
-        file.cancelWriting();
-        error = QObject::tr("Cannot write the complete configuration document.");
-        return false;
-    }
-
-    if (!file.commit()) {
-        error = QObject::tr("Cannot commit the configuration document.");
-        return false;
-    }
-
-    return true;
+    return writeDocument(path, candidate, error);
 }
 
 bool JsonConfigurationStore::remove(const QString& key, QString& error)
@@ -372,14 +520,117 @@ bool JsonConfigurationStore::remove(const QString& key, QString& error)
         return false;
     }
 
-    if (status == DocumentStatus::Missing) {
-        return true;
-    }
-
-    if (!QFile::remove(path)) {
+    if (status == DocumentStatus::Present && !QFile::remove(path)) {
         error = QObject::tr("Cannot remove the configuration document.");
         return false;
     }
 
+#ifdef Q_OS_ANDROID
+    const QString legacyPath = QDir(_directory).filePath(key + QStringLiteral(".json"));
+    const DocumentStatus legacyStatus = documentStatus(legacyPath, error);
+    if (legacyStatus == DocumentStatus::Error) {
+        return false;
+    }
+    if (legacyStatus == DocumentStatus::Present && !QFile::remove(legacyPath)) {
+        error = QObject::tr("Cannot remove the previous configuration document.");
+        return false;
+    }
+#endif
+
     return true;
 }
+
+namespace {
+
+#ifdef Q_OS_ANDROID
+
+bool encryptDocument(
+    const QString& documentKey,
+    const QByteArray& json,
+    QByteArray& encryptedDocument,
+    QString& error)
+{
+    if (json.isEmpty()) {
+        error = QObject::tr(
+            "The configuration document is empty.");
+        return false;
+    }
+
+    SensitiveBuffer plaintext(json.size());
+
+    std::memcpy(
+        plaintext.data(),
+        json.constData(),
+        static_cast<size_t>(json.size()));
+
+    const DataProtector protector(configurationKeyId);
+
+    QByteArray candidate;
+
+    const DataProtector::Result result = protector.protect(
+        plaintext,
+        configurationContext(documentKey),
+        candidate);
+
+    if (result != DataProtector::Result::Success) {
+        error = QObject::tr("Cannot encrypt the configuration document.");
+        return false;
+    }
+
+    encryptedDocument = std::move(candidate);
+    return true;
+}
+
+
+bool decryptDocument(
+    const QString& documentKey,
+    const QByteArray& encryptedDocument,
+    QByteArray& json,
+    QString& error)
+{
+    if (encryptedDocument.size() <= encryptedOverhead) {
+        error = QObject::tr(
+            "The encrypted configuration document is invalid.");
+        return false;
+    }
+
+    const DataProtector protector(QString::fromLatin1(configurationKeyId));
+    SensitiveBuffer plaintext;
+
+    const DataProtector::Result result = protector.unprotect(
+        encryptedDocument,
+        configurationContext(documentKey),
+        plaintext);
+
+    switch (result) {
+    case DataProtector::Result::Success:
+        break;
+    case DataProtector::Result::InvalidData:
+        error = QObject::tr(
+            "The configuration document failed authentication.");
+        return false;
+    case DataProtector::Result::KeyMissing:
+        error = QObject::tr(
+            "The configuration encryption key is unavailable.");
+        return false;
+    case DataProtector::Result::BackendUnavailable:
+        error = QObject::tr(
+            "The configuration encryption service is unavailable.");
+        return false;
+    case DataProtector::Result::Unsupported:
+        error = QObject::tr(
+            "Configuration encryption is not supported on this device.");
+        return false;
+    }
+
+    QByteArray candidate(
+        plaintext.data(),
+        plaintext.size());
+
+    json = std::move(candidate);
+    return true;
+}
+
+#endif
+
+} // namespace

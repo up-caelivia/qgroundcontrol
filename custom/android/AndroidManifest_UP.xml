@@ -21,7 +21,7 @@
 <uses-feature android:name="android.hardware.microphone" android:required="false"/>
 <supports-screens android:largeScreens="true" android:normalScreens="true" android:anyDensity="true" android:smallScreens="true"/>
 
-<application android:name="org.qtproject.qt5.android.bindings.QtApplication" android:debuggable="true" android:extractNativeLibs="true" android:hardwareAccelerated="true" android:icon="@drawable/icon" android:label="QGroundControlUP">
+<application android:name="org.qtproject.qt5.android.bindings.QtApplication" android:debuggable="false" android:extractNativeLibs="true" android:hardwareAccelerated="true" android:icon="@drawable/icon" android:label="QGroundControlUP">
 <activity android:name="org.mavlink.qgroundcontrol.QGCActivity" android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density" android:keepScreenOn="true" android:label="QGroundControlUP" android:launchMode="singleTask" android:screenOrientation="sensorLandscape">
 <intent-filter>
 <action android:name="android.intent.action.MAIN"/>

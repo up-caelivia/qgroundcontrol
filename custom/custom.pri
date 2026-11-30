@@ -167,6 +167,15 @@ HEADERS += \
     $$PWD/src/Settings/UISizingSettings.h \
     $$PWD/src/Telemetry/BatteryTimeController.h
 
+android {
+    SOURCES += \
+        $$PWD/src/Configuration/DataProtector.cc \
+        $$PWD/src/Configuration/DataProtectorAndroid.cc
+
+    HEADERS += \
+        $$PWD/src/Configuration/DataProtector.h
+}
+
 INCLUDEPATH += $$PWD/src \
                $$PWD/src/GeoAwareness
 
