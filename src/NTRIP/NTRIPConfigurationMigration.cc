@@ -24,6 +24,19 @@
 
 namespace {
 
+// Legacy keys previously stored in .ini file in plaintext
+const QStringList legacyNtripKeys = {
+    QStringLiteral("ntripServerConnectEnabled"),
+    QStringLiteral("ntripServerHostAddress"),
+    QStringLiteral("ntripServerPort"),
+    QStringLiteral("ntripUsername"),
+    QStringLiteral("ntripPassword"),
+    QStringLiteral("ntripMountpoint"),
+    QStringLiteral("ntripWhitelist"),
+    QStringLiteral("ntripEnableVRS"),
+    QStringLiteral("ntripForceNtripV1")
+};
+
 bool fail(QString& error, const QString& message)
 {
     error = message;
@@ -62,30 +75,35 @@ bool readBoolean(const QVariant& value, bool& result)
 
 namespace NTRIPConfigurationMigration {
 
+bool removeLegacy(QString& error)
+{
+    error.clear();
+
+    QSettings settings;
+    settings.remove(QStringLiteral("NTRIP"));
+
+    settings.sync();
+
+    if (settings.status() != QSettings::NoError) {
+        return fail(
+            error,
+            QObject::tr("Cannot remove previous NTRIP settings."));
+    }
+    return true;
+}
+
 bool readLegacy(
     NTRIPProfileDocument& profileDocument,
     QString& error)
 {
     error.clear();
 
-    const QStringList keys = {
-        QStringLiteral("ntripServerConnectEnabled"),
-        QStringLiteral("ntripServerHostAddress"),
-        QStringLiteral("ntripServerPort"),
-        QStringLiteral("ntripUsername"),
-        QStringLiteral("ntripPassword"),
-        QStringLiteral("ntripMountpoint"),
-        QStringLiteral("ntripWhitelist"),
-        QStringLiteral("ntripEnableVRS"),
-        QStringLiteral("ntripForceNtripV1")
-    };
-
     QSettings settings;
     settings.beginGroup(QStringLiteral("NTRIP"));
 
     bool found = false;
 
-    for (const QString& key : keys) {
+    for (const QString& key : legacyNtripKeys) {
         found |= settings.contains(key);
     }
 
@@ -141,7 +159,7 @@ bool readLegacy(
 
     QVariantMap previous;
 
-    for (const QString& key : keys) {
+    for (const QString& key : legacyNtripKeys) {
         if (!defaults.contains(key)) {
             return fail(error, QObject::tr("A previous NTRIP default is missing."));
         }
