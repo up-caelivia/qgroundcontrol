@@ -168,6 +168,7 @@ HEADERS += \
     $$PWD/src/Telemetry/BatteryTimeController.h
 
 android|win32 {
+    DEFINES += QGC_HAS_CONFIGURATION_ENCRYPTION
     SOURCES += \
         $$PWD/src/Configuration/DataProtector.cc
 

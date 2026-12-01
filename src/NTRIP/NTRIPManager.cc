@@ -34,7 +34,7 @@ namespace {
 
 constexpr int maxRetryStep = 6;
 
-#ifdef Q_OS_ANDROID
+#ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
 
 const QString pendingLegacyCleanupKey =
     QStringLiteral("pendingLegacyCleanup");
@@ -229,7 +229,7 @@ bool NTRIPManager::reloadConfigurations()
                     return result;
                 }
 
-            #ifdef Q_OS_ANDROID
+            #ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
 
                 if (allowMigration
                     && !finishLegacyCleanup(
@@ -255,7 +255,7 @@ bool NTRIPManager::reloadConfigurations()
 
             result.document = NTRIPConfigurationCodec::encode(imported);
 
-            #ifdef Q_OS_ANDROID
+            #ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
             if (allowMigration) {
                 result.document.insert(pendingLegacyCleanupKey, true);
             }
@@ -269,8 +269,19 @@ bool NTRIPManager::reloadConfigurations()
                 return result;
             }
 
-            #ifdef Q_OS_ANDROID
+            #ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
             if (allowMigration) {
+                QVariantMap verified;
+                const auto verifiedStatus = store->read(
+                    QStringLiteral("ntrip"), verified, result.error);
+                if (verifiedStatus != ConfigurationStoreInterface::ReadResult::Loaded
+                    || verified != result.document) {
+                    if (result.error.isEmpty()) {
+                        result.error = QObject::tr("Cannot verify the migrated NTRIP configuration.");
+                    }
+                    result.success = false;
+                    return result;
+                }
                 result.success = finishLegacyCleanup(
                     store,
                     result.document,

@@ -29,8 +29,10 @@
 #include <qt_windows.h>
 #endif
 
+#ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
 #ifdef Q_OS_ANDROID
 #include "Configuration/AndroidKeyStore.h"
+#endif
 #include "Configuration/DataProtector.h"
 #endif
 
@@ -217,13 +219,15 @@ bool parseDocument(const QByteArray& bytes, QVariantMap& document, QString& erro
     return true;
 }
 
-#ifdef Q_OS_ANDROID
+#ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
 
 constexpr char configurationKeyId[] = "qgc.configuration.store";
 
-constexpr int nonceSize = 12;
-constexpr int authenticationTagSize = 16;
-constexpr int encryptedOverhead = nonceSize + authenticationTagSize;
+#ifdef Q_OS_ANDROID
+constexpr qint64 maxEncryptedDocumentBytes = MaxDocumentBytes + 12 + 16;
+#else
+constexpr qint64 maxEncryptedDocumentBytes = 2 * MaxDocumentBytes;
+#endif
 
 QByteArray configurationContext(const QString& documentKey)
 {
@@ -231,9 +235,6 @@ QByteArray configurationContext(const QString& documentKey)
         + documentKey.toUtf8();
 }
 
-#endif
-
-#ifdef Q_OS_ANDROID
 bool encryptDocument(
     const QString& documentKey,
     const QByteArray& json,
@@ -246,6 +247,7 @@ bool decryptDocument(
     QByteArray& json,
     QString& error);
 
+#ifdef Q_OS_ANDROID
 bool ensureKey(const QString& directory, QString& error)
 {
     const QString keyId = QString::fromLatin1(configurationKeyId);
@@ -276,6 +278,7 @@ bool ensureKey(const QString& directory, QString& error)
     return true;
 }
 #endif
+#endif
 
 bool writeDocument(const QString& path, const QByteArray& bytes, QString& error)
 {
@@ -304,7 +307,7 @@ bool writeDocument(const QString& path, const QByteArray& bytes, QString& error)
     return true;
 }
 
-#ifdef Q_OS_ANDROID
+#ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
 
 bool removeMatchingLegacyDocument(
     const QString& path, const QByteArray& jsonBytes, QString& error)
@@ -330,7 +333,7 @@ bool removeMatchingLegacyDocument(
     return true;
 }
 
-ReadResult readAndroidDocument(
+ReadResult readEncryptedDocument(
     const QString& directory,
     const QString& key,
     const QString& path,
@@ -340,7 +343,7 @@ ReadResult readAndroidDocument(
     const QString legacyPath = QDir(directory).filePath(key + QStringLiteral(".json"));
     QByteArray encrypted;
     const ReadResult encryptedStatus =
-        readDocument(path, MaxDocumentBytes + encryptedOverhead, encrypted, error);
+        readDocument(path, maxEncryptedDocumentBytes, encrypted, error);
     if (encryptedStatus == ReadResult::Error) {
         return ReadResult::Error;
     }
@@ -361,11 +364,34 @@ ReadResult readAndroidDocument(
         return ReadResult::Error;
     }
 
-    if (migrating
-        && (!ensureKey(directory, error)
-            || !encryptDocument(key, jsonBytes, encrypted, error)
-            || !writeDocument(path, encrypted, error))) {
-        return ReadResult::Error;
+    if (migrating) {
+#ifdef Q_OS_ANDROID
+        if (!ensureKey(directory, error)) {
+            return ReadResult::Error;
+        }
+#endif
+        if (!encryptDocument(key, jsonBytes, encrypted, error)
+            || !writeDocument(path, encrypted, error)) {
+            return ReadResult::Error;
+        }
+
+        QByteArray storedCiphertext;
+        if (readDocument(path, maxEncryptedDocumentBytes, storedCiphertext, error)
+                != ReadResult::Loaded) {
+            if (error.isEmpty()) {
+                error = QObject::tr("The encrypted configuration is missing after saving.");
+            }
+            return ReadResult::Error;
+        }
+
+        QByteArray verifiedJson;
+        if (!decryptDocument(key, storedCiphertext, verifiedJson, error)) {
+            return ReadResult::Error;
+        }
+        if (verifiedJson != jsonBytes) {
+            error = QObject::tr("The encrypted configuration does not match the previous document.");
+            return ReadResult::Error;
+        }
     }
 
     if (!removeMatchingLegacyDocument(legacyPath, jsonBytes, error)) {
@@ -450,7 +476,7 @@ bool JsonConfigurationStore::_preparePath(
         _lock = std::move(lock);
     }
 
-#ifdef Q_OS_ANDROID
+#ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
     path = QDir(_directory).filePath(key + QStringLiteral(".enc"));
 #else
     path = QDir(_directory).filePath(key + QStringLiteral(".json"));
@@ -470,8 +496,8 @@ ConfigurationStoreInterface::ReadResult JsonConfigurationStore::read(
         return ReadResult::Error;
     }
 
-#ifdef Q_OS_ANDROID
-    return readAndroidDocument(_directory, key, path, document, error);
+#ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
+    return readEncryptedDocument(_directory, key, path, document, error);
 #else
     QByteArray bytes;
     const ReadResult status = readDocument(path, MaxDocumentBytes, bytes, error);
@@ -519,13 +545,15 @@ bool JsonConfigurationStore::write(
         return false;
     }
 
+#ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
 #ifdef Q_OS_ANDROID
-
-    if (!ensureKey(_directory, error)
-        || !encryptDocument(key, bytes, candidate, error)) {
+    if (!ensureKey(_directory, error)) {
         return false;
     }
-
+#endif
+    if (!encryptDocument(key, bytes, candidate, error)) {
+        return false;
+    }
 #endif
 
     return writeDocument(path, candidate, error);
@@ -552,7 +580,7 @@ bool JsonConfigurationStore::remove(const QString& key, QString& error)
         return false;
     }
 
-#ifdef Q_OS_ANDROID
+#ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
     const QString legacyPath = QDir(_directory).filePath(key + QStringLiteral(".json"));
     const DocumentStatus legacyStatus = documentStatus(legacyPath, error);
     if (legacyStatus == DocumentStatus::Error) {
@@ -569,7 +597,7 @@ bool JsonConfigurationStore::remove(const QString& key, QString& error)
 
 namespace {
 
-#ifdef Q_OS_ANDROID
+#ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
 
 bool encryptDocument(
     const QString& documentKey,
@@ -604,6 +632,12 @@ bool encryptDocument(
         return false;
     }
 
+    if (candidate.size() > maxEncryptedDocumentBytes) {
+        error = QObject::tr(
+            "The encrypted configuration document is too large.");
+        return false;
+    }
+
     encryptedDocument = std::move(candidate);
     return true;
 }
@@ -615,12 +649,6 @@ bool decryptDocument(
     QByteArray& json,
     QString& error)
 {
-    if (encryptedDocument.size() <= encryptedOverhead) {
-        error = QObject::tr(
-            "The encrypted configuration document is invalid.");
-        return false;
-    }
-
     const DataProtector protector(QString::fromLatin1(configurationKeyId));
     SensitiveBuffer plaintext;
 
