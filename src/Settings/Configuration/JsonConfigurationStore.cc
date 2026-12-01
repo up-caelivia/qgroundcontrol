@@ -37,6 +37,8 @@
 
 namespace {
 
+using ReadResult = ConfigurationStoreInterface::ReadResult;
+
 constexpr qint64 MaxDocumentBytes = 1024 * 1024;
 constexpr int MaxDocumentDepth = 16;
 
@@ -158,6 +160,62 @@ DocumentStatus documentStatus(const QString& path, QString& error)
 #endif
 }
 
+ReadResult readDocument(
+    const QString& path, qint64 maxBytes, QByteArray& bytes, QString& error)
+{
+    const DocumentStatus status = documentStatus(path, error);
+    if (status == DocumentStatus::Error) {
+        return ReadResult::Error;
+    }
+    if (status == DocumentStatus::Missing) {
+        return ReadResult::NotFound;
+    }
+
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        error = QObject::tr("Cannot open the configuration document.");
+        return ReadResult::Error;
+    }
+
+    QByteArray candidate = file.read(maxBytes + 1);
+    if (file.error() != QFileDevice::NoError) {
+        error = QObject::tr("Cannot read the configuration document.");
+        return ReadResult::Error;
+    }
+    if (candidate.size() > maxBytes) {
+        error = QObject::tr("The configuration document is too large.");
+        return ReadResult::Error;
+    }
+
+    bytes = std::move(candidate);
+    return ReadResult::Loaded;
+}
+
+bool parseDocument(const QByteArray& bytes, QVariantMap& document, QString& error)
+{
+    if (bytes.size() > MaxDocumentBytes) {
+        error = QObject::tr("The configuration document is too large.");
+        return false;
+    }
+
+    QJsonParseError parseError;
+    const QJsonDocument json = QJsonDocument::fromJson(bytes, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !json.isObject()) {
+        error = QObject::tr("The configuration document contains invalid JSON.");
+        return false;
+    }
+
+    QVariantMap candidate = json.object().toVariantMap();
+    if (!isJsonCompatible(candidate)) {
+        error = QObject::tr(
+            "The configuration document exceeds the supported structure.");
+        return false;
+    }
+
+    document = std::move(candidate);
+    return true;
+}
+
 #ifdef Q_OS_ANDROID
 
 constexpr char configurationKeyId[] = "qgc.configuration.store";
@@ -245,6 +303,80 @@ bool writeDocument(const QString& path, const QByteArray& bytes, QString& error)
     return true;
 }
 
+#ifdef Q_OS_ANDROID
+
+bool removeMatchingLegacyDocument(
+    const QString& path, const QByteArray& jsonBytes, QString& error)
+{
+    QByteArray legacyBytes;
+    const ReadResult status = readDocument(path, MaxDocumentBytes, legacyBytes, error);
+    if (status == ReadResult::Error) {
+        return false;
+    }
+    if (status == ReadResult::NotFound) {
+        return true;
+    }
+    if (legacyBytes != jsonBytes) {
+        error = QObject::tr(
+            "The previous and encrypted configuration documents differ. "
+            "Both files were preserved.");
+        return false;
+    }
+    if (!QFile::remove(path)) {
+        error = QObject::tr("Cannot remove the previous configuration document.");
+        return false;
+    }
+    return true;
+}
+
+ReadResult readAndroidDocument(
+    const QString& directory,
+    const QString& key,
+    const QString& path,
+    QVariantMap& document,
+    QString& error)
+{
+    const QString legacyPath = QDir(directory).filePath(key + QStringLiteral(".json"));
+    QByteArray encrypted;
+    const ReadResult encryptedStatus =
+        readDocument(path, MaxDocumentBytes + encryptedOverhead, encrypted, error);
+    if (encryptedStatus == ReadResult::Error) {
+        return ReadResult::Error;
+    }
+
+    QByteArray jsonBytes;
+    const bool migrating = encryptedStatus == ReadResult::NotFound;
+    if (migrating) {
+        const ReadResult legacyStatus = readDocument(legacyPath, MaxDocumentBytes, jsonBytes, error);
+        if (legacyStatus != ReadResult::Loaded) {
+            return legacyStatus;
+        }
+    } else if (!decryptDocument(key, encrypted, jsonBytes, error)) {
+        return ReadResult::Error;
+    }
+
+    QVariantMap parsedDocument;
+    if (!parseDocument(jsonBytes, parsedDocument, error)) {
+        return ReadResult::Error;
+    }
+
+    if (migrating
+        && (!ensureKey(directory, error)
+            || !encryptDocument(key, jsonBytes, encrypted, error)
+            || !writeDocument(path, encrypted, error))) {
+        return ReadResult::Error;
+    }
+
+    if (!removeMatchingLegacyDocument(legacyPath, jsonBytes, error)) {
+        return ReadResult::Error;
+    }
+
+    document = std::move(parsedDocument);
+    return ReadResult::Loaded;
+}
+
+#endif
+
 } // namespace
 
 JsonConfigurationStore::JsonConfigurationStore(const QString& directory)
@@ -331,128 +463,22 @@ ConfigurationStoreInterface::ReadResult JsonConfigurationStore::read(
     QString& error) const
 {
     error.clear();
-    QByteArray bytes;
     QMutexLocker locker(&_mutex);
     QString path;
+    if (!_preparePath(key, path, error)) {
+        return ReadResult::Error;
+    }
+
 #ifdef Q_OS_ANDROID
-    bool migrating = false;
-    QString legacyPath;
-#endif
-
-    {
-        if (!_preparePath(key, path, error)) {
-            return ReadResult::Error;
-        }
-
-        const DocumentStatus status = documentStatus(path, error);
-
-        if (status == DocumentStatus::Error) {
-            return ReadResult::Error;
-        }
-
-        if (status == DocumentStatus::Missing) {
-#ifdef Q_OS_ANDROID
-            legacyPath = QDir(_directory).filePath(key + QStringLiteral(".json"));
-            const DocumentStatus legacyStatus = documentStatus(legacyPath, error);
-            if (legacyStatus == DocumentStatus::Error) {
-                return ReadResult::Error;
-            }
-            if (legacyStatus == DocumentStatus::Missing) {
-                return ReadResult::NotFound;
-            }
-            migrating = true;
+    return readAndroidDocument(_directory, key, path, document, error);
 #else
-            return ReadResult::NotFound;
+    QByteArray bytes;
+    const ReadResult status = readDocument(path, MaxDocumentBytes, bytes, error);
+    if (status != ReadResult::Loaded) {
+        return status;
+    }
+    return parseDocument(bytes, document, error) ? ReadResult::Loaded : ReadResult::Error;
 #endif
-        }
-
-#ifdef Q_OS_ANDROID
-        QFile file(migrating ? legacyPath : path);
-#else
-        QFile file(path);
-#endif
-
-        if (!file.open(QIODevice::ReadOnly)) {
-            error = QObject::tr("Cannot open the configuration document.");
-            return ReadResult::Error;
-        }
-
-#ifdef Q_OS_ANDROID
-        bytes = file.read(MaxDocumentBytes + encryptedOverhead + 1);
-#else
-        bytes = file.read(MaxDocumentBytes + 1);
-#endif
-
-        if (file.error() != QFileDevice::NoError) {
-            error = QObject::tr("Cannot read the configuration document.");
-            return ReadResult::Error;
-        }
-    }
-
-#ifdef Q_OS_ANDROID
-    if (bytes.size() > MaxDocumentBytes + encryptedOverhead) {
-#else
-    if (bytes.size() > MaxDocumentBytes) {
-#endif
-        error = QObject::tr("The configuration document is too large.");
-        return ReadResult::Error;
-    }
-
-    QByteArray candidate = bytes;
-#ifdef Q_OS_ANDROID
-
-    if (!migrating && !decryptDocument(key, bytes, candidate, error)) {
-        return ReadResult::Error;
-    }
-
-#endif
-
-    if (candidate.size() > MaxDocumentBytes) {
-        error = QObject::tr("The configuration document is too large.");
-        return ReadResult::Error;
-    }
-
-    QJsonParseError parseError;
-    const QJsonDocument json = QJsonDocument::fromJson(candidate, &parseError);
-
-    if (parseError.error != QJsonParseError::NoError || !json.isObject()) {
-        error = QObject::tr("The configuration document contains invalid JSON.");
-        return ReadResult::Error;
-    }
-
-    const QVariantMap parsedDocument = json.object().toVariantMap();
-
-    if (!isJsonCompatible(parsedDocument)) {
-        error = QObject::tr(
-            "The configuration document exceeds the supported structure.");
-        return ReadResult::Error;
-    }
-
-#ifdef Q_OS_ANDROID
-    if (migrating) {
-        QByteArray encrypted;
-        if (!ensureKey(_directory, error)
-            || !encryptDocument(key, candidate, encrypted, error)
-            || !writeDocument(path, encrypted, error)) {
-            return ReadResult::Error;
-        }
-    }
-
-    if (legacyPath.isEmpty()) {
-        legacyPath = QDir(_directory).filePath(key + QStringLiteral(".json"));
-    }
-    const DocumentStatus legacyStatus = documentStatus(legacyPath, error);
-    if (legacyStatus == DocumentStatus::Error) {
-        return ReadResult::Error;
-    }
-    if (legacyStatus == DocumentStatus::Present && !QFile::remove(legacyPath)) {
-        error = QObject::tr("Cannot remove the previous configuration document.");
-        return ReadResult::Error;
-    }
-#endif
-
-    document = parsedDocument;
-    return ReadResult::Loaded;
 }
 
 bool JsonConfigurationStore::write(

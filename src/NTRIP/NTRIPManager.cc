@@ -34,6 +34,49 @@ namespace {
 
 constexpr int maxRetryStep = 6;
 
+#ifdef Q_OS_ANDROID
+
+const QString pendingLegacyCleanupKey =
+    QStringLiteral("pendingLegacyCleanup");
+
+bool finishLegacyCleanup(
+    const std::shared_ptr<ConfigurationStoreInterface>& store,
+    QVariantMap& document,
+    QString& error)
+{
+    const auto it = document.constFind(pendingLegacyCleanupKey);
+
+    if (it == document.cend()) {
+        return true;
+    }
+
+    if (it.value().userType() != QMetaType::Bool
+        || !it.value().toBool()) {
+        error = QObject::tr(
+            "The pending NTRIP cleanup record is invalid.");
+        return false;
+    }
+
+    if (!NTRIPConfigurationMigration::removeLegacy(error)) {
+        return false;
+    }
+
+    QVariantMap cleanedDocument = document;
+    cleanedDocument.remove(pendingLegacyCleanupKey);
+
+    if (!store->write(
+        QStringLiteral("ntrip"),
+        cleanedDocument,
+        error)) {
+        return false;
+    }
+
+    document = std::move(cleanedDocument);
+    return true;
+}
+
+#endif
+
 } // namespace
 
 NTRIPManager::NTRIPManager(
@@ -180,6 +223,24 @@ bool NTRIPManager::reloadConfigurations()
             }
 
             if (status == ConfigurationStoreInterface::ReadResult::Loaded) {
+                NTRIPProfileDocument validated;
+
+                if (!NTRIPConfigurationCodec::decode(result.document, validated, result.error)) {
+                    return result;
+                }
+
+            #ifdef Q_OS_ANDROID
+
+                if (allowMigration
+                    && !finishLegacyCleanup(
+                        store,
+                        result.document,
+                        result.error)) {
+                    return result;
+                }
+
+            #endif
+
                 result.success = true;
                 return result;
             }
@@ -194,9 +255,28 @@ bool NTRIPManager::reloadConfigurations()
 
             result.document = NTRIPConfigurationCodec::encode(imported);
 
+            #ifdef Q_OS_ANDROID
+            if (allowMigration) {
+                result.document.insert(pendingLegacyCleanupKey, true);
+            }
+            #endif
+
             // An empty document also marks migration as complete.
             result.success = store->write(
                 QStringLiteral("ntrip"), result.document, result.error);
+
+            if (!result.success) {
+                return result;
+            }
+
+            #ifdef Q_OS_ANDROID
+            if (allowMigration) {
+                result.success = finishLegacyCleanup(
+                    store,
+                    result.document,
+                    result.error);
+            }
+            #endif
 
             return result;
         },
