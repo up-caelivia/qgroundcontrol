@@ -43,10 +43,6 @@ public:
 
     explicit DataProtector(QString keyId);
 
-    // Creates a key when the identifier has no key. Safe to retry.
-    Result initializeKey() const;
-    Result keyStatus() const;
-
     // Payloads and contexts must be non-empty.
     // The output is assigned only after the operation succeeds.
     Result protect(const SensitiveBuffer& plaintext,

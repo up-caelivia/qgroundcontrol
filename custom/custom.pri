@@ -167,13 +167,24 @@ HEADERS += \
     $$PWD/src/Settings/UISizingSettings.h \
     $$PWD/src/Telemetry/BatteryTimeController.h
 
-android {
+android|win32 {
     SOURCES += \
-        $$PWD/src/Configuration/DataProtector.cc \
-        $$PWD/src/Configuration/DataProtectorAndroid.cc
+        $$PWD/src/Configuration/DataProtector.cc
 
     HEADERS += \
         $$PWD/src/Configuration/DataProtector.h
+}
+
+android {
+    HEADERS += $$PWD/src/Configuration/AndroidKeyStore.h
+    SOURCES += \
+        $$PWD/src/Configuration/DataProtectorAndroid.cc
+}
+
+win32 {
+    LIBS += -lcrypt32
+    SOURCES += \
+        $$PWD/src/Configuration/DataProtectorWindows.cc
 }
 
 INCLUDEPATH += $$PWD/src \

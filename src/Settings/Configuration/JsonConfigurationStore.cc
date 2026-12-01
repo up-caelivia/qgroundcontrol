@@ -30,6 +30,7 @@
 #endif
 
 #ifdef Q_OS_ANDROID
+#include "Configuration/AndroidKeyStore.h"
 #include "Configuration/DataProtector.h"
 #endif
 
@@ -247,8 +248,8 @@ bool decryptDocument(
 
 bool ensureKey(const QString& directory, QString& error)
 {
-    const DataProtector protector(QString::fromLatin1(configurationKeyId));
-    const auto status = protector.keyStatus();
+    const QString keyId = QString::fromLatin1(configurationKeyId);
+    const auto status = AndroidKeyStore::keyStatus(keyId);
     if (status == DataProtector::Result::Success) {
         return true;
     }
@@ -268,7 +269,7 @@ bool ensureKey(const QString& directory, QString& error)
         error = QObject::tr("An encrypted configuration exists, but its key is missing.");
         return false;
     }
-    if (protector.initializeKey() != DataProtector::Result::Success) {
+    if (AndroidKeyStore::initializeKey(keyId) != DataProtector::Result::Success) {
         error = QObject::tr("Cannot initialize the configuration encryption key.");
         return false;
     }

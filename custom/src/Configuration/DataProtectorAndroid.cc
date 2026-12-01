@@ -1,4 +1,4 @@
-#include "DataProtector.h"
+#include "AndroidKeyStore.h"
 
 #include <QtAndroidExtras/QAndroidJniEnvironment>
 #include <QtAndroidExtras/QAndroidJniObject>
@@ -113,9 +113,9 @@ Result callBridge(const QString& keyId,
 
 } // namespace
 
-DataProtector::Result DataProtector::initializeKey() const
+DataProtector::Result AndroidKeyStore::keyStatus(const QString& keyId)
 {
-    if (_keyId.isEmpty()) {
+    if (keyId.isEmpty()) {
         return Result::InvalidData;
     }
     if (!supportsKeystoreAes()) {
@@ -123,27 +123,7 @@ DataProtector::Result DataProtector::initializeKey() const
     }
 
     QAndroidJniEnvironment env;
-    const auto alias = QAndroidJniObject::fromString(_keyId);
-    if (clearException(env) || !alias.isValid()) {
-        return Result::BackendUnavailable;
-    }
-
-    jvalue argument{};
-    argument.l = alias.object();
-    return callBridgeMethod(env, "initializeKey", "(Ljava/lang/String;)I", &argument);
-}
-
-DataProtector::Result DataProtector::keyStatus() const
-{
-    if (_keyId.isEmpty()) {
-        return Result::InvalidData;
-    }
-    if (!supportsKeystoreAes()) {
-        return Result::Unsupported;
-    }
-
-    QAndroidJniEnvironment env;
-    const auto alias = QAndroidJniObject::fromString(_keyId);
+    const auto alias = QAndroidJniObject::fromString(keyId);
     if (clearException(env) || !alias.isValid()) {
         return Result::BackendUnavailable;
     }
@@ -151,6 +131,26 @@ DataProtector::Result DataProtector::keyStatus() const
     jvalue argument{};
     argument.l = alias.object();
     return callBridgeMethod(env, "keyStatus", "(Ljava/lang/String;)I", &argument);
+}
+
+DataProtector::Result AndroidKeyStore::initializeKey(const QString& keyId)
+{
+    if (keyId.isEmpty()) {
+        return Result::InvalidData;
+    }
+    if (!supportsKeystoreAes()) {
+        return Result::Unsupported;
+    }
+
+    QAndroidJniEnvironment env;
+    const auto alias = QAndroidJniObject::fromString(keyId);
+    if (clearException(env) || !alias.isValid()) {
+        return Result::BackendUnavailable;
+    }
+
+    jvalue argument{};
+    argument.l = alias.object();
+    return callBridgeMethod(env, "initializeKey", "(Ljava/lang/String;)I", &argument);
 }
 
 DataProtector::Result DataProtector::protect(
