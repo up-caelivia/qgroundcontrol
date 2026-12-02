@@ -307,103 +307,6 @@ bool writeDocument(const QString& path, const QByteArray& bytes, QString& error)
     return true;
 }
 
-#ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
-
-bool removeMatchingLegacyDocument(
-    const QString& path, const QByteArray& jsonBytes, QString& error)
-{
-    QByteArray legacyBytes;
-    const ReadResult status = readDocument(path, MaxDocumentBytes, legacyBytes, error);
-    if (status == ReadResult::Error) {
-        return false;
-    }
-    if (status == ReadResult::NotFound) {
-        return true;
-    }
-    if (legacyBytes != jsonBytes) {
-        error = QObject::tr(
-            "The previous and encrypted configuration documents differ. "
-            "Both files were preserved.");
-        return false;
-    }
-    if (!QFile::remove(path)) {
-        error = QObject::tr("Cannot remove the previous configuration document.");
-        return false;
-    }
-    return true;
-}
-
-ReadResult readEncryptedDocument(
-    const QString& directory,
-    const QString& key,
-    const QString& path,
-    QVariantMap& document,
-    QString& error)
-{
-    const QString legacyPath = QDir(directory).filePath(key + QStringLiteral(".json"));
-    QByteArray encrypted;
-    const ReadResult encryptedStatus =
-        readDocument(path, maxEncryptedDocumentBytes, encrypted, error);
-    if (encryptedStatus == ReadResult::Error) {
-        return ReadResult::Error;
-    }
-
-    QByteArray jsonBytes;
-    const bool migrating = encryptedStatus == ReadResult::NotFound;
-    if (migrating) {
-        const ReadResult legacyStatus = readDocument(legacyPath, MaxDocumentBytes, jsonBytes, error);
-        if (legacyStatus != ReadResult::Loaded) {
-            return legacyStatus;
-        }
-    } else if (!decryptDocument(key, encrypted, jsonBytes, error)) {
-        return ReadResult::Error;
-    }
-
-    QVariantMap parsedDocument;
-    if (!parseDocument(jsonBytes, parsedDocument, error)) {
-        return ReadResult::Error;
-    }
-
-    if (migrating) {
-#ifdef Q_OS_ANDROID
-        if (!ensureKey(directory, error)) {
-            return ReadResult::Error;
-        }
-#endif
-        if (!encryptDocument(key, jsonBytes, encrypted, error)
-            || !writeDocument(path, encrypted, error)) {
-            return ReadResult::Error;
-        }
-
-        QByteArray storedCiphertext;
-        if (readDocument(path, maxEncryptedDocumentBytes, storedCiphertext, error)
-                != ReadResult::Loaded) {
-            if (error.isEmpty()) {
-                error = QObject::tr("The encrypted configuration is missing after saving.");
-            }
-            return ReadResult::Error;
-        }
-
-        QByteArray verifiedJson;
-        if (!decryptDocument(key, storedCiphertext, verifiedJson, error)) {
-            return ReadResult::Error;
-        }
-        if (verifiedJson != jsonBytes) {
-            error = QObject::tr("The encrypted configuration does not match the previous document.");
-            return ReadResult::Error;
-        }
-    }
-
-    if (!removeMatchingLegacyDocument(legacyPath, jsonBytes, error)) {
-        return ReadResult::Error;
-    }
-
-    document = std::move(parsedDocument);
-    return ReadResult::Loaded;
-}
-
-#endif
-
 } // namespace
 
 JsonConfigurationStore::JsonConfigurationStore(const QString& directory)
@@ -496,16 +399,23 @@ ConfigurationStoreInterface::ReadResult JsonConfigurationStore::read(
         return ReadResult::Error;
     }
 
-#ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
-    return readEncryptedDocument(_directory, key, path, document, error);
-#else
     QByteArray bytes;
+#ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
+    QByteArray ciphertext;
+    const ReadResult status = readDocument(path, maxEncryptedDocumentBytes, ciphertext, error);
+    if (status != ReadResult::Loaded) {
+        return status;
+    }
+    if (!decryptDocument(key, ciphertext, bytes, error)) {
+        return ReadResult::Error;
+    }
+#else
     const ReadResult status = readDocument(path, MaxDocumentBytes, bytes, error);
     if (status != ReadResult::Loaded) {
         return status;
     }
-    return parseDocument(bytes, document, error) ? ReadResult::Loaded : ReadResult::Error;
 #endif
+    return parseDocument(bytes, document, error) ? ReadResult::Loaded : ReadResult::Error;
 }
 
 bool JsonConfigurationStore::write(
@@ -579,18 +489,6 @@ bool JsonConfigurationStore::remove(const QString& key, QString& error)
         error = QObject::tr("Cannot remove the configuration document.");
         return false;
     }
-
-#ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
-    const QString legacyPath = QDir(_directory).filePath(key + QStringLiteral(".json"));
-    const DocumentStatus legacyStatus = documentStatus(legacyPath, error);
-    if (legacyStatus == DocumentStatus::Error) {
-        return false;
-    }
-    if (legacyStatus == DocumentStatus::Present && !QFile::remove(legacyPath)) {
-        error = QObject::tr("Cannot remove the previous configuration document.");
-        return false;
-    }
-#endif
 
     return true;
 }
