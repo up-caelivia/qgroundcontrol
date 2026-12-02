@@ -22,6 +22,8 @@
 #include <QQuickWindow>
 #include <QQuickImageProvider>
 #include <QQuickStyle>
+#include <QSettings>
+#include <QStringList>
 
 #ifdef QGC_ENABLE_BLUETOOTH
 #include <QBluetoothLocalDevice>
@@ -322,17 +324,51 @@ QGCApplication::QGCApplication(int &argc, char* argv[], bool unitTesting)
         QDir paramDir(ParameterManager::parameterCacheDir());
         paramDir.removeRecursively();
         paramDir.mkpath(paramDir.absolutePath());
-    } else {
-        // Determine if upgrade message for settings version bump is required. Check and clear must happen before toolbox is started since
-        // that will write some settings.
-        if (settings.contains(_settingsVersionKey)) {
-            if (settings.value(_settingsVersionKey).toInt() != QGC_SETTINGS_VERSION) {
-                settings.clear();
-                _settingsUpgraded = true;
+    } else if (settings.contains(_settingsVersionKey)
+               && settings.value(_settingsVersionKey).toInt() != QGC_SETTINGS_VERSION) {
+#ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
+        // Preserve the legacy NTRIP settings until encrypted migration verifies them.
+        const bool fallbacksEnabled = settings.fallbacksEnabled();
+        settings.setFallbacksEnabled(false);
+        settings.sync();
+        const QStringList keys = settings.allKeys();
+        settings.setFallbacksEnabled(fallbacksEnabled);
+
+        if (settings.status() != QSettings::NoError) {
+            _exitWithError(tr("Cannot read settings for the application upgrade."));
+            return;
+        }
+
+        const QString ntripGroup = QStringLiteral("NTRIP");
+        const QString ntripPrefix = ntripGroup + QLatin1Char('/');
+#ifdef Q_OS_WIN
+        constexpr auto keyCase = Qt::CaseInsensitive;
+#else
+        constexpr auto keyCase = Qt::CaseSensitive;
+#endif
+        for (const QString& key : keys) {
+            if (key.compare(ntripGroup, keyCase) != 0
+                && !key.startsWith(ntripPrefix, keyCase)) {
+                settings.remove(key);
             }
         }
+#else
+        settings.clear();
+#endif
+        _settingsUpgraded = true;
     }
+
     settings.setValue(_settingsVersionKey, QGC_SETTINGS_VERSION);
+
+#ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
+    if (_settingsUpgraded) {
+        settings.sync();
+        if (settings.status() != QSettings::NoError) {
+            _exitWithError(tr("Cannot save settings for the application upgrade."));
+            return;
+        }
+    }
+#endif
 
     if (fClearCache) {
         QDir dir(ParameterManager::parameterCacheDir());
