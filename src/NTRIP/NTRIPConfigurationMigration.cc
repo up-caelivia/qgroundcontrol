@@ -10,6 +10,7 @@
 #include "NTRIPConfiguration.h"
 #include "NTRIPConfigurationValidation.h"
 
+#include <QCryptographicHash>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -41,6 +42,39 @@ bool fail(QString& error, const QString& message)
 {
     error = message;
     return false;
+}
+
+bool readSavedValues(QSettings& settings, QVariantMap& values, QString& error)
+{
+#ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
+    settings.setFallbacksEnabled(false);
+    settings.sync();
+#endif
+    settings.beginGroup(QStringLiteral("NTRIP"));
+    for (const QString& key : legacyNtripKeys) {
+        if (settings.contains(key)) {
+            values.insert(key, settings.value(key));
+        }
+    }
+    settings.endGroup();
+
+    return settings.status() == QSettings::NoError
+        || fail(error, QObject::tr("Cannot read previous NTRIP settings."));
+}
+
+QString fingerprintOf(const QVariantMap& values)
+{
+    QJsonArray fields;
+    for (const QString& key : legacyNtripKeys) {
+        const auto it = values.constFind(key);
+        if (it != values.cend()) {
+            // INI scalar values can be returned as strings after a restart.
+            fields.append(QJsonArray{key, it.value().toString()});
+        }
+    }
+
+    const QByteArray bytes = QJsonDocument(fields).toJson(QJsonDocument::Compact);
+    return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
 }
 
 bool readBoolean(const QVariant& value, bool& result)
@@ -75,43 +109,49 @@ bool readBoolean(const QVariant& value, bool& result)
 
 namespace NTRIPConfigurationMigration {
 
-bool removeLegacy(QString& error)
+bool removeLegacy(const QString& fingerprint, QString& error)
 {
     error.clear();
 
     QSettings settings;
-    settings.remove(QStringLiteral("NTRIP"));
+    QVariantMap saved;
+    if (!readSavedValues(settings, saved, error)) {
+        return false;
+    }
+    if (saved.isEmpty()) {
+        return true;
+    }
+    if (fingerprint.isEmpty() || fingerprintOf(saved) != fingerprint) {
+        return fail(error, QObject::tr("Previous NTRIP settings differ from the saved profile and were kept."));
+    }
 
+    settings.beginGroup(QStringLiteral("NTRIP"));
+    for (auto it = saved.cbegin(); it != saved.cend(); ++it) {
+        settings.remove(it.key());
+    }
+    settings.endGroup();
     settings.sync();
 
-    if (settings.status() != QSettings::NoError) {
-        return fail(
-            error,
-            QObject::tr("Cannot remove previous NTRIP settings."));
-    }
-    return true;
+    return settings.status() == QSettings::NoError
+        || fail(error, QObject::tr("Cannot remove previous NTRIP settings."));
 }
 
 bool readLegacy(
     NTRIPProfileDocument& profileDocument,
-    QString& error)
+    QString& error,
+    QString* fingerprint)
 {
     error.clear();
 
     QSettings settings;
-    settings.beginGroup(QStringLiteral("NTRIP"));
-
-    bool found = false;
-
-    for (const QString& key : legacyNtripKeys) {
-        found |= settings.contains(key);
+    QVariantMap saved;
+    if (!readSavedValues(settings, saved, error)) {
+        return false;
     }
-
-    if (settings.status() != QSettings::NoError) {
-        return fail(error, QObject::tr("Cannot read previous NTRIP settings."));
+    if (fingerprint) {
+        *fingerprint = saved.isEmpty() ? QString{} : fingerprintOf(saved);
     }
-
-    if (!found) {
+    if (saved.isEmpty()) {
         profileDocument = {};
         return true;
     }
@@ -164,11 +204,7 @@ bool readLegacy(
             return fail(error, QObject::tr("A previous NTRIP default is missing."));
         }
 
-        previous.insert(key, settings.value(key, defaults.value(key)));
-    }
-
-    if (settings.status() != QSettings::NoError) {
-        return fail(error, QObject::tr("Cannot read previous NTRIP settings."));
+        previous.insert(key, saved.value(key, defaults.value(key)));
     }
 
     NTRIPConfiguration configuration;

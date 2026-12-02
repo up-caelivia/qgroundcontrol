@@ -11,13 +11,15 @@
 
 namespace NTRIPConfigurationMigration {
 
-// Remove the previous configuration in the .ini file if present
-bool removeLegacy(QString& error);
+// Remove recognized legacy settings only if they still match the imported source.
+// Succeeds if those settings are already absent.
+bool removeLegacy(const QString& fingerprint, QString& error);
 
 // Reads legacy settings without changing them.
 // Returns an empty profile document when no previous values were saved.
 bool readLegacy(
     NTRIPProfileDocument& profileDocument,
-    QString& error);
+    QString& error,
+    QString* fingerprint = nullptr);
 
 } // namespace NTRIPConfigurationMigration

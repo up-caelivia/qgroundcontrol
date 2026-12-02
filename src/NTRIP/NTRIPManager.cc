@@ -39,40 +39,71 @@ constexpr int maxRetryStep = 6;
 const QString pendingLegacyCleanupKey =
     QStringLiteral("pendingLegacyCleanup");
 
-bool finishLegacyCleanup(
-    const std::shared_ptr<ConfigurationStoreInterface>& store,
-    QVariantMap& document,
-    QString& error)
+bool hasMatchingLegacyProfile(
+    const NTRIPProfileDocument& saved,
+    const NTRIPProfileDocument& legacy)
 {
-    const auto it = document.constFind(pendingLegacyCleanupKey);
-
-    if (it == document.cend()) {
-        return true;
-    }
-
-    if (it.value().userType() != QMetaType::Bool
-        || !it.value().toBool()) {
-        error = QObject::tr(
-            "The pending NTRIP cleanup record is invalid.");
+    if (legacy.profiles.size() != 1) {
         return false;
     }
 
-    if (!NTRIPConfigurationMigration::removeLegacy(error)) {
-        return false;
+    const auto& source = legacy.profiles.cbegin().value();
+    const bool connectsAtStartup = legacy.startupProfileId == source.id;
+    int matches = 0;
+    for (const auto& profile : saved.profiles) {
+        if (profile.hostAddress == source.hostAddress
+            && profile.port == source.port
+            && profile.username == source.username
+            && profile.password == source.password
+            && profile.mountpoint == source.mountpoint
+            && profile.whitelist == source.whitelist
+            && profile.enableVRS == source.enableVRS
+            && profile.forceNtripV1 == source.forceNtripV1
+            && (saved.startupProfileId == profile.id) == connectsAtStartup) {
+            ++matches;
+        }
     }
 
-    QVariantMap cleanedDocument = document;
-    cleanedDocument.remove(pendingLegacyCleanupKey);
+    return matches == 1;
+}
 
-    if (!store->write(
-        QStringLiteral("ntrip"),
-        cleanedDocument,
-        error)) {
-        return false;
+void finishLegacyCleanup(
+    const std::shared_ptr<ConfigurationStoreInterface>& store,
+    const NTRIPProfileDocument& profiles,
+    QVariantMap& document,
+    QString& warning)
+{
+    const QVariant pending = document.value(pendingLegacyCleanupKey);
+    QString fingerprint;
+
+    if (pending.userType() == QMetaType::QString && pending.toString().size() == 64) {
+        fingerprint = pending.toString();
+    } else if (!pending.isValid() || (pending.userType() == QMetaType::Bool && pending.toBool())) {
+        NTRIPProfileDocument legacy;
+        if (!NTRIPConfigurationMigration::readLegacy(legacy, warning, &fingerprint)) {
+            return;
+        }
+        if (!fingerprint.isEmpty() && !hasMatchingLegacyProfile(profiles, legacy)) {
+            warning = QObject::tr("Previous NTRIP settings differ from the saved profiles and were kept.");
+            return;
+        }
+    } else {
+        warning = QObject::tr("The pending NTRIP cleanup record is invalid. Previous settings were kept.");
+        return;
     }
 
-    document = std::move(cleanedDocument);
-    return true;
+    if (!fingerprint.isEmpty() && !NTRIPConfigurationMigration::removeLegacy(fingerprint, warning)) {
+        return;
+    }
+    if (!pending.isValid()) {
+        return;
+    }
+
+    QVariantMap cleaned = document;
+    cleaned.remove(pendingLegacyCleanupKey);
+    if (store->write(QStringLiteral("ntrip"), cleaned, warning)) {
+        document = std::move(cleaned);
+    }
 }
 
 #endif
@@ -231,12 +262,8 @@ bool NTRIPManager::reloadConfigurations()
 
             #ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
 
-                if (allowMigration
-                    && !finishLegacyCleanup(
-                        store,
-                        result.document,
-                        result.error)) {
-                    return result;
+                if (allowMigration) {
+                    finishLegacyCleanup(store, validated, result.document, result.error);
                 }
 
             #endif
@@ -247,17 +274,23 @@ bool NTRIPManager::reloadConfigurations()
 
             // Only confirmed absence permits legacy migration.
             NTRIPProfileDocument imported;
+            #ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
+            QString legacyFingerprint;
+            QString* const fingerprint = &legacyFingerprint;
+            #else
+            QString* const fingerprint = nullptr;
+            #endif
 
             if (allowMigration
-                && !NTRIPConfigurationMigration::readLegacy(imported, result.error)) {
+                && !NTRIPConfigurationMigration::readLegacy(imported, result.error, fingerprint)) {
                 return result;
             }
 
             result.document = NTRIPConfigurationCodec::encode(imported);
 
             #ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
-            if (allowMigration) {
-                result.document.insert(pendingLegacyCleanupKey, true);
+            if (!legacyFingerprint.isEmpty()) {
+                result.document.insert(pendingLegacyCleanupKey, legacyFingerprint);
             }
             #endif
 
@@ -270,7 +303,7 @@ bool NTRIPManager::reloadConfigurations()
             }
 
             #ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
-            if (allowMigration) {
+            if (!legacyFingerprint.isEmpty()) {
                 QVariantMap verified;
                 const auto verifiedStatus = store->read(
                     QStringLiteral("ntrip"), verified, result.error);
@@ -282,10 +315,7 @@ bool NTRIPManager::reloadConfigurations()
                     result.success = false;
                     return result;
                 }
-                result.success = finishLegacyCleanup(
-                    store,
-                    result.document,
-                    result.error);
+                finishLegacyCleanup(store, imported, result.document, result.error);
             }
             #endif
 
@@ -303,6 +333,9 @@ bool NTRIPManager::reloadConfigurations()
                 _storageReady = true;
                 emit storageReadyChanged();
                 emit configurationsChanged();
+                if (!result.error.isEmpty()) {
+                    _reportError(result.error);
+                }
             } else {
                 if (error.isEmpty()) {
                     error = tr("Cannot load NTRIP configurations.");
