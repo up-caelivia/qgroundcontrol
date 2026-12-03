@@ -13,6 +13,8 @@
 #include "QGCLoggingCategory.h"
 #include "QGCToolbox.h"
 
+#include <QUrl>
+
 QGC_LOGGING_CATEGORY(NTRIPConnectionLog, "NTRIPConnectionLog")
 
 NTRIPConnection::NTRIPConnection(
@@ -73,7 +75,13 @@ NTRIPConnection::NTRIPConnection(
           this, [this](QAbstractSocket::SocketError error){
       const bool fatal = error == QAbstractSocket::SocketAccessError
         || error == QAbstractSocket::UnsupportedSocketOperationError;
-      _terminateTransport(fatal ? EndReason::Fatal : EndReason::Retryable, _socket->errorString());
+      qCDebug(NTRIPConnectionLog) << "NTRIP socket error" << error;
+      const QString message = error == QAbstractSocket::HostNotFoundError
+        ? tr("The NTRIP caster hostname could not be resolved.")
+        : error == QAbstractSocket::ConnectionRefusedError
+          ? tr("The NTRIP caster refused the connection.")
+          : tr("The NTRIP connection failed with socket error %1.").arg(static_cast<int>(error));
+      _terminateTransport(fatal ? EndReason::Fatal : EndReason::Retryable, message);
   });
 
   connect(_socket, &QTcpSocket::disconnected,
@@ -98,10 +106,7 @@ void NTRIPConnection::start()
     _socket->state() != QAbstractSocket::UnconnectedState) {
     return;
   }
-  qCDebug(NTRIPConnectionLog)
-    << "Connecting to NTRIP Server: "
-    << _configuration.hostAddress
-    << ":" << _configuration.port;
+  qCDebug(NTRIPConnectionLog) << "Connecting to NTRIP caster";
 
   _state = State::Connecting;
   emit stateChanged();
@@ -168,7 +173,7 @@ void NTRIPConnection::_onTcpConnected() {
 
 void NTRIPConnection::_hardwareConnect() {
   if (!_configuration.mountpoint.isEmpty()) {
-    qCDebug(NTRIPConnectionLog) << "Sending HTTP request, using mount point: " << _configuration.mountpoint;
+    qCDebug(NTRIPConnectionLog) << "Sending NTRIP request";
 
     QString auth;
     if (!_configuration.username.isEmpty() || !_configuration.password.isEmpty()) {
@@ -192,6 +197,8 @@ void NTRIPConnection::_hardwareConnect() {
       QString host = _configuration.hostAddress;
       if (host.contains(QLatin1Char(':'))) {
         host = QStringLiteral("[%1]").arg(host);
+      } else {
+        host = QString::fromLatin1(QUrl::toAce(host));
       }
 
       const QString entity = QStringLiteral("%1:%2").arg(host, QString::number(_configuration.port));
@@ -209,14 +216,12 @@ void NTRIPConnection::_hardwareConnect() {
 
 void NTRIPConnection::_parse(const QByteArray &buffer) {
   qCDebug(NTRIPConnectionLog) << "Parsing " << buffer.size() << " bytes";
-  qCDebug(NTRIPConnectionLog) << "Buffer: " << QString(buffer);
   for (const uint8_t byte : buffer) {
     if (_closed) {
       return;
     }
     if (_connectionState == NTRIPState::waiting_for_rtcm_header) {
       if (byte != RTCM3_PREAMBLE) {
-        qCDebug(NTRIPConnectionLog) << "NOT RTCM 3 preamble, ignoring byte " << byte;
         continue;
       }
       _connectionState = NTRIPState::accumulating_rtcm_packet;
@@ -267,8 +272,6 @@ void NTRIPConnection::_readBytes(void) {
     const QByteArray response = line.trimmed();
     const QList<QByteArray> fields = response.simplified().split(' ');
 
-    qCDebug(NTRIPConnectionLog) << "Server responded with " << response;
-
     if (response.startsWith("SOURCETABLE")) {
       _connectionState = NTRIPState::uninitialised;
       _terminateTransport(EndReason::Fatal, tr("The caster returned source table. Check the mountpoint"));
@@ -282,15 +285,23 @@ void NTRIPConnection::_readBytes(void) {
         fields[0] == "ICY");
 
     if (!supportedResponse || fields[1] != "200") {
-      const int status = supportedResponse ? fields[1].toInt() : 0;
-      const bool retryable = status == 408 || (status >= 500 && status <= 599);
+      bool statusOk = false;
+      const int status = supportedResponse ? fields[1].toInt(&statusOk) : 0;
+      const bool validStatus = statusOk && fields[1].size() == 3 && status >= 100 && status <= 599;
+      if (!validStatus) {
+        _terminateTransport(EndReason::Fatal, tr("The NTRIP caster returned an invalid response."));
+        return;
+      }
+
+      const bool retryable = status == 408 || status >= 500;
       const QString message = status == 401
         ? tr("NTRIP Server responded with 401 Unauthorized")
-        : tr("NTRIP request failed: %1").arg(QString::fromLatin1(response));
+        : tr("NTRIP request failed with status %1.").arg(status);
 
       _terminateTransport(retryable ? EndReason::Retryable : EndReason::Fatal, message);
       return;
     }
+    qCDebug(NTRIPConnectionLog) << "NTRIP caster accepted the request";
     if (fields[0] == "ICY") {
       _beginRtcmStream();
     } else {
@@ -301,7 +312,6 @@ void NTRIPConnection::_readBytes(void) {
   if (_connectionState == NTRIPState::consuming_http_headers) {
     QByteArray line;
     while (_readHandshakeLine(line)) {
-      qCDebug(NTRIPConnectionLog) << "HTTP header: " << line.trimmed();
       const QByteArray lowerLine = line.toLower();
       if (lowerLine.contains("transfer-encoding") && lowerLine.contains("chunked")) {
         _isChunked = true;
@@ -329,7 +339,7 @@ void NTRIPConnection::_readBytes(void) {
   if (_isChunked) {
     bytes = _dechunk(bytes);
   }
-  qCDebug(NTRIPConnectionLog) << "Received" << bytes.size() << "bytes:" << bytes.toHex(' ');
+  qCDebug(NTRIPConnectionLog) << "Received" << bytes.size() << "bytes";
   _parse(bytes);
 }
 
@@ -389,7 +399,6 @@ void NTRIPConnection::_sendNmeaGga() {
   if (_socket) {
     const QString &gga = nmeaMessage.getGGA();
     _socket->write(gga.toUtf8());
-    qCDebug(NTRIPConnectionLog) << "NMEA GGA Message : " << gga;
   }
 }
 
