@@ -26,7 +26,7 @@ equals(COMMITS_FROM_TAG, 0) {
     CUSTOM_QGC_VERSION = $${GIT_TAG}-$${COMMITS_FROM_TAG}-$${GIT_HASH}
 }
 
-ANDROID_MIN_SDK_VERSION = 21
+ANDROID_MIN_SDK_VERSION = 23
 
 DEFINES -= APP_VERSION_STR=\"\\\"$$APP_VERSION_STR\\\"\"
 
@@ -71,11 +71,7 @@ exists($$PWD/create_ABLUO) {
     QGC_BINARY_NAME     = "QGroundControlABLUO"
     QGC_APP_DESCRIPTION = "QGroundControl ABLUO"
    
-    manifest_copy_target.target = $$PWD/android/AndroidManifest.xml
-    manifest_copy_target.commands = \
-        $$QMAKE_COPY $$PWD/android/AndroidManifest_ABLUO.xml $$PWD/android/AndroidManifest.xml
-    PRE_TARGETDEPS += $$manifest_copy_target.target
-    QMAKE_EXTRA_TARGETS += manifest_copy_target
+    QGC_ANDROID_MANIFEST_TEMPLATE = $$PWD/android/AndroidManifest_ABLUO.xml
     message(copy AndroidManifest_ABLUO)
    
     images_copy_target.target = $$PWD/android/res
@@ -94,14 +90,10 @@ exists($$PWD/create_ABLUO) {
     QGC_APP_NAME        = "QGroundControlUP"
     QGC_BINARY_NAME     = "QGroundControlUP"
     QGC_APP_DESCRIPTION = "QGroundControl UP"
+    QGC_ANDROID_MANIFEST_TEMPLATE = $$PWD/android/AndroidManifest_UP.xml
+    message("copy AndroidManifest_UP")
+
     linux {
-        manifest_copy_target.target = $$PWD/android/AndroidManifest.xml
-        manifest_copy_target.commands = \
-            $$QMAKE_COPY $$PWD/android/AndroidManifest_UP.xml $$PWD/android/AndroidManifest.xml
-        PRE_TARGETDEPS += $$manifest_copy_target.target
-        QMAKE_EXTRA_TARGETS += manifest_copy_target
-        message("copy AndroidManifest_UP")
-   
         images_copy_target.target = $$PWD/android/res
         images_copy_target.commands = \
             $$QMAKE_COPY_DIR $$PWD/android/res_UP $$PWD/android/res

@@ -26,7 +26,26 @@ exists($$ANDROID_PACKAGE_CUSTOM_SOURCE_DIR) {
     message("Merging$$ $$ANDROID_PACKAGE_QGC_SOURCE_DIR and $$ANDROID_PACKAGE_CUSTOM_SOURCE_DIR to $$ANDROID_PACKAGE_SOURCE_DIR")
 
     android_source_dir_target.commands = $$android_source_dir_target.commands && \
-            $$QMAKE_COPY_DIR $$ANDROID_PACKAGE_CUSTOM_SOURCE_DIR/* $$ANDROID_PACKAGE_SOURCE_DIR && \
+            $$QMAKE_COPY_DIR $$ANDROID_PACKAGE_CUSTOM_SOURCE_DIR/* $$ANDROID_PACKAGE_SOURCE_DIR
+
+    !isEmpty(QGC_ANDROID_MANIFEST_TEMPLATE) {
+        android_backup_rules = $$ANDROID_PACKAGE_CUSTOM_SOURCE_DIR/backup/qgc_no_data_transfer.xml
+        android_res_xml = $$ANDROID_PACKAGE_SOURCE_DIR/res/xml
+
+        android_source_dir_target.depends += \
+            $$QGC_ANDROID_MANIFEST_TEMPLATE \
+            $$android_backup_rules \
+            $$images_copy_target.target
+
+        android_source_dir_target.commands = $$android_source_dir_target.commands && \
+            $$QMAKE_COPY $$shell_quote($$QGC_ANDROID_MANIFEST_TEMPLATE) \
+                $$shell_quote($$android_source_dir_target.target) && \
+            $$QMAKE_MKDIR $$shell_quote($$android_res_xml) && \
+            $$QMAKE_COPY $$shell_quote($$android_backup_rules) \
+                $$shell_quote($$android_res_xml/qgc_no_data_transfer.xml)
+    }
+
+    android_source_dir_target.commands = $$android_source_dir_target.commands && \
             $$QMAKE_STREAM_EDITOR -i \"s/package=\\\"org.mavlink.qgroundcontrol\\\"/package=\\\"$$QGC_ANDROID_PACKAGE\\\"/\" $$ANDROID_PACKAGE_SOURCE_DIR/AndroidManifest.xml
 }
 
