@@ -9,7 +9,12 @@
 
 #include <QHostAddress>
 #include <QObject>
+#include <QRegularExpression>
+#include <QStringList>
+#include <QUrl>
 #include <QUuid>
+
+#include <algorithm>
 
 namespace {
 
@@ -17,6 +22,62 @@ bool fail(QString& error, const QString& message)
 {
     error = message;
     return false;
+}
+
+bool isValidHost(const QString& host)
+{
+    if (host.isEmpty() || host.size() > 254) {
+        return false;
+    }
+
+    for (QChar character : host) {
+        if (!character.isPrint() || character.isSpace()
+            || QStringLiteral("/\\?#@[]").contains(character)) {
+            return false;
+        }
+    }
+
+    QHostAddress address;
+    if (address.setAddress(host)) {
+        if (address.protocol() == QAbstractSocket::IPv4Protocol) {
+            return address.toString() == host;
+        }
+
+        static const QRegularExpression scopePattern(QStringLiteral("\\A[A-Za-z0-9_.-]+\\z"));
+        return !host.contains(QLatin1Char('%'))
+            || scopePattern.match(address.scopeId()).hasMatch();
+    }
+
+    if (host.contains(QLatin1Char(':')) || host.contains(QLatin1Char('%'))) {
+        return false;
+    }
+
+    QString name = QString::fromLatin1(QUrl::toAce(host));
+    if (name.endsWith(QLatin1Char('.'))) {
+        name.chop(1);
+    }
+    if (name.isEmpty() || name.size() > 253) {
+        return false;
+    }
+
+    static const QRegularExpression labelPattern(
+        QStringLiteral("\\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\z"));
+    static const QRegularExpression numericAddress(QStringLiteral("\\A[0-9.]+\\z"));
+    if (numericAddress.match(name).hasMatch()) {
+        return false;
+    }
+
+    const QStringList labels = name.split(QLatin1Char('.'));
+    return std::all_of(labels.cbegin(), labels.cend(), [](const QString& label) {
+        return labelPattern.match(label).hasMatch();
+    });
+}
+
+bool containsControlCharacter(const QString& value)
+{
+    return std::any_of(value.cbegin(), value.cend(), [](QChar character) {
+        return character.category() == QChar::Other_Control;
+    });
 }
 
 } // namespace
@@ -44,33 +105,10 @@ bool validate(
                 "The configuration name must contain 1 to 128 characters."));
     }
 
-    if (configuration.hostAddress.isEmpty()
-        || configuration.hostAddress.size() > 253) {
-        return fail(
-            error,
-            QObject::tr("Enter a valid NTRIP host address."));
-    }
-
-    for (QChar character : configuration.hostAddress) {
-        if (!character.isPrint()
-            || character.isSpace()
-            || QStringLiteral("/\\?#@[]").contains(character)) {
-            return fail(
-                error,
-                QObject::tr(
-                    "Enter a hostname or IP address without a URL "
-                    "scheme or path. Enter IPv6 addresses without brackets."));
-        }
-    }
-
-    if (configuration.hostAddress.contains(':')) {
-        QHostAddress address;
-
-        if (!address.setAddress(configuration.hostAddress)) {
-            return fail(
-                error,
-                QObject::tr("The IPv6 address is invalid."));
-        }
+    if (!isValidHost(configuration.hostAddress)) {
+        return fail(error, QObject::tr(
+            "Enter a valid NTRIP hostname or IP address without a scheme, port or path. "
+            "Enter IPv6 addresses without brackets."));
     }
 
     if (configuration.port == 0) {
@@ -98,6 +136,11 @@ bool validate(
         return fail(
             error,
             QObject::tr("The NTRIP password is too long."));
+    }
+
+    if (containsControlCharacter(configuration.username)
+        || containsControlCharacter(configuration.password)) {
+        return fail(error, QObject::tr("NTRIP credentials cannot contain control characters."));
     }
 
     if (configuration.mountpoint.size() > 1024
