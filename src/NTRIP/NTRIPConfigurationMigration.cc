@@ -281,8 +281,10 @@ bool readLegacy(
     }
 
     bool connectAtStartup = false;
-    if (readBoolean(previous.value(QStringLiteral("ntripServerConnectEnabled")), connectAtStartup)
-        && connectAtStartup) {
+    if (!readBoolean(previous.value(QStringLiteral("ntripServerConnectEnabled")), connectAtStartup)) {
+        return fail(error, QObject::tr("The previous NTRIP startup option is invalid."));
+    }
+    if (connectAtStartup) {
         candidate.startupProfileId = configuration.id;
     }
 
