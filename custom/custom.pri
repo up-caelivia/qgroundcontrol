@@ -171,6 +171,7 @@ android|win32 {
 android {
     HEADERS += $$PWD/src/Configuration/android/AndroidKeyStore.h
     SOURCES += \
+        $$PWD/src/Configuration/android/AndroidKeyStore.cc \
         $$PWD/src/Configuration/android/DataProtectorAndroid.cc
 }
 
