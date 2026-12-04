@@ -175,7 +175,7 @@ android {
 }
 
 win32 {
-    LIBS += -lcrypt32
+    LIBS += -lcrypt32 -lbcrypt
     SOURCES += \
         $$PWD/src/Configuration/DataProtectorWindows.cc
 }
