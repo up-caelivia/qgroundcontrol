@@ -169,18 +169,19 @@ android|win32 {
 }
 
 android {
-    HEADERS += $$PWD/src/Configuration/AndroidKeyStore.h
+    HEADERS += $$PWD/src/Configuration/android/AndroidKeyStore.h
     SOURCES += \
-        $$PWD/src/Configuration/DataProtectorAndroid.cc
+        $$PWD/src/Configuration/android/DataProtectorAndroid.cc
 }
 
 win32 {
     LIBS += -lcrypt32 -lbcrypt
     SOURCES += \
-        $$PWD/src/Configuration/DataProtectorWindows.cc
+        $$PWD/src/Configuration/windows/DataProtectorWindows.cc
 }
 
 INCLUDEPATH += $$PWD/src \
+               $$PWD/src/Configuration \
                $$PWD/src/GeoAwareness
 
 # Enable Herelink AirUnit video config

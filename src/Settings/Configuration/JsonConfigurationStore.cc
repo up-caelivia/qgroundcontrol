@@ -31,7 +31,7 @@
 
 #ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
 #ifdef Q_OS_ANDROID
-#include "Configuration/AndroidKeyStore.h"
+#include "Configuration/android/AndroidKeyStore.h"
 #endif
 #include "Configuration/DataProtector.h"
 #endif
