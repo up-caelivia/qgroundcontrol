@@ -175,6 +175,12 @@ android {
         $$PWD/src/Configuration/android/DataProtectorAndroid.cc
 }
 
+LinuxBuild {
+    PKGCONFIG += libsecret-1
+    HEADERS += $$PWD/src/Configuration/linux/LinuxKeyStore.h
+    SOURCES += $$PWD/src/Configuration/linux/LinuxKeyStore.cc
+}
+
 win32 {
     LIBS += -lcrypt32 -lbcrypt
     SOURCES += \

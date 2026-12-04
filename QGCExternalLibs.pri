@@ -202,7 +202,7 @@ MacBuild {
         -F$$SOURCE_DIR/libs/Frameworks \
         -framework SDL2
 } else:LinuxBuild {
-    PKGCONFIG = sdl2
+    PKGCONFIG += sdl2
 } else:WindowsBuild {
     INCLUDEPATH += $$SOURCE_DIR/libs/sdl2/msvc/include
     INCLUDEPATH += $$SOURCE_DIR/libs/OpenSSL/Windows/x64/include
