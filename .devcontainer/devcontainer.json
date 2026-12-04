@@ -42,7 +42,7 @@
                 "clangd.arguments": [
                     "--background-index",
                     "--completion-style=detailed",
-                    "--compile-commands-dir=/workspace-build/cmake-index",
+                    "--compile-commands-dir=/workspace-build",
                     "--query-driver=/usr/bin/c++,/usr/bin/g++,/usr/lib/ccache/c++,/usr/lib/ccache/g++"
                 ],
                 
