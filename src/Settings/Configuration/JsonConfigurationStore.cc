@@ -32,6 +32,12 @@
 #ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
 #ifdef Q_OS_ANDROID
 #include "Configuration/android/AndroidKeyStore.h"
+#elif defined(QGC_LINUX_CONFIGURATION_ENCRYPTION)
+#include "Configuration/linux/LinuxKeyStore.h"
+
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <dirent.h>
 #endif
 #include "Configuration/DataProtector.h"
 #endif
@@ -229,6 +235,27 @@ constexpr qint64 maxEncryptedDocumentBytes = MaxDocumentBytes + 12 + 16;
 constexpr qint64 maxEncryptedDocumentBytes = 2 * MaxDocumentBytes;
 #endif
 
+QString configurationKeyIdForDirectory(const QString& directory)
+{
+#ifdef QGC_LINUX_CONFIGURATION_ENCRYPTION
+    const QString canonicalPath = QFileInfo(directory).canonicalFilePath();
+    if (canonicalPath.isEmpty()) {
+        return {};
+    }
+
+    const QByteArray digest = QCryptographicHash::hash(
+        QFile::encodeName(canonicalPath), QCryptographicHash::Sha256).toHex();
+
+    return QStringLiteral("%1:%2:%3").arg(
+        QString::fromLatin1(configurationKeyId),
+        QCoreApplication::applicationName(),
+        QString::fromLatin1(digest));
+#else
+    Q_UNUSED(directory);
+    return QString::fromLatin1(configurationKeyId);
+#endif
+}
+
 QByteArray configurationContext(const QString& documentKey)
 {
     return QByteArrayLiteral("qgc.configuration.store:")
@@ -236,29 +263,56 @@ QByteArray configurationContext(const QString& documentKey)
 }
 
 bool encryptDocument(
+    const QString& keyId,
     const QString& documentKey,
     const QByteArray& json,
     QByteArray& encryptedDocument,
     QString& error);
 
 bool decryptDocument(
+    const QString& keyId,
     const QString& documentKey,
     const QByteArray& encryptedDocument,
     QByteArray& json,
     QString& error);
 
+#if defined(Q_OS_ANDROID) || defined(QGC_LINUX_CONFIGURATION_ENCRYPTION)
 #ifdef Q_OS_ANDROID
-bool ensureKey(const QString& directory, QString& error)
+namespace ConfigurationKeyStore = AndroidKeyStore;
+#else
+namespace ConfigurationKeyStore = LinuxKeyStore;
+#endif
+
+bool canInitializeKey(const QString& directory, QString& error)
 {
-    const QString keyId = QString::fromLatin1(configurationKeyId);
-    const auto status = AndroidKeyStore::keyStatus(keyId);
-    if (status == DataProtector::Result::Success) {
-        return true;
-    }
-    if (status != DataProtector::Result::KeyMissing) {
-        error = QObject::tr("The configuration encryption service is unavailable.");
+#ifdef QGC_LINUX_CONFIGURATION_ENCRYPTION
+    const auto closeDirectory = [](DIR* entries) { closedir(entries); };
+    const QByteArray directoryPath = QFile::encodeName(directory);
+    std::unique_ptr<DIR, decltype(closeDirectory)> entries(
+        opendir(directoryPath.constData()), closeDirectory);
+    if (!entries) {
+        error = QObject::tr("Cannot inspect the configuration directory.");
         return false;
     }
+
+    for (;;) {
+        errno = 0;
+        const dirent* entry = readdir(entries.get());
+        if (!entry) {
+            if (errno != 0) {
+                error = QObject::tr("Cannot inspect the configuration directory.");
+                return false;
+            }
+            return true;
+        }
+
+        const QByteArray name = QByteArray::fromRawData(
+            entry->d_name, static_cast<int>(std::strlen(entry->d_name)));
+        if (name.endsWith(".enc")) {
+            break;
+        }
+    }
+#else
     const QDir dir(directory);
     if (!QFileInfo(directory).isReadable()) {
         error = QObject::tr("Cannot inspect the configuration directory.");
@@ -267,11 +321,31 @@ bool ensureKey(const QString& directory, QString& error)
     const QStringList files = dir.entryList(
         {QStringLiteral("*.enc")},
         QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
-    if (!files.isEmpty()) {
-        error = QObject::tr("An encrypted configuration exists, but its key is missing.");
+    if (files.isEmpty()) {
+        return true;
+    }
+#endif
+
+    error = QObject::tr("An encrypted configuration exists, but its key is missing.");
+    return false;
+}
+
+bool ensureKey(const QString& directory, const QString& keyId, QString& error)
+{
+    using Result = DataProtector::Result;
+
+    const auto status = ConfigurationKeyStore::keyStatus(keyId);
+    if (status == Result::Success) {
+        return true;
+    }
+    if (status != Result::KeyMissing) {
+        error = QObject::tr("The configuration encryption service is unavailable.");
         return false;
     }
-    if (AndroidKeyStore::initializeKey(keyId) != DataProtector::Result::Success) {
+    if (!canInitializeKey(directory, error)) {
+        return false;
+    }
+    if (ConfigurationKeyStore::initializeKey(keyId) != Result::Success) {
         error = QObject::tr("Cannot initialize the configuration encryption key.");
         return false;
     }
@@ -406,7 +480,8 @@ ConfigurationStoreInterface::ReadResult JsonConfigurationStore::read(
     if (status != ReadResult::Loaded) {
         return status;
     }
-    if (!decryptDocument(key, ciphertext, bytes, error)) {
+    const QString keyId = configurationKeyIdForDirectory(_directory);
+    if (!decryptDocument(keyId, key, ciphertext, bytes, error)) {
         return ReadResult::Error;
     }
 #else
@@ -456,12 +531,13 @@ bool JsonConfigurationStore::write(
     }
 
 #ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
-#ifdef Q_OS_ANDROID
-    if (!ensureKey(_directory, error)) {
+    const QString keyId = configurationKeyIdForDirectory(_directory);
+#if defined(Q_OS_ANDROID) || defined(QGC_LINUX_CONFIGURATION_ENCRYPTION)
+    if (!ensureKey(_directory, keyId, error)) {
         return false;
     }
 #endif
-    if (!encryptDocument(key, bytes, candidate, error)) {
+    if (!encryptDocument(keyId, key, bytes, candidate, error)) {
         return false;
     }
 #endif
@@ -498,6 +574,7 @@ namespace {
 #ifdef QGC_HAS_CONFIGURATION_ENCRYPTION
 
 bool encryptDocument(
+    const QString& keyId,
     const QString& documentKey,
     const QByteArray& json,
     QByteArray& encryptedDocument,
@@ -516,7 +593,7 @@ bool encryptDocument(
         json.constData(),
         static_cast<size_t>(json.size()));
 
-    const DataProtector protector(configurationKeyId);
+    const DataProtector protector(keyId);
 
     QByteArray candidate;
 
@@ -542,12 +619,13 @@ bool encryptDocument(
 
 
 bool decryptDocument(
+    const QString& keyId,
     const QString& documentKey,
     const QByteArray& encryptedDocument,
     QByteArray& json,
     QString& error)
 {
-    const DataProtector protector(QString::fromLatin1(configurationKeyId));
+    const DataProtector protector(keyId);
     SensitiveBuffer plaintext;
 
     const DataProtector::Result result = protector.unprotect(

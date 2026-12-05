@@ -159,7 +159,7 @@ HEADERS += \
     $$PWD/src/Settings/UISizingSettings.h \
     $$PWD/src/Telemetry/BatteryTimeController.h
 
-android|win32 {
+android|win32|LinuxBuild {
     DEFINES += QGC_HAS_CONFIGURATION_ENCRYPTION
     SOURCES += \
         $$PWD/src/Configuration/DataProtector.cc
@@ -176,9 +176,17 @@ android {
 }
 
 LinuxBuild {
-    PKGCONFIG += libsecret-1
+    !packagesExist(libsecret-1 libcrypto) {
+        error(Desktop Linux configuration encryption requires libsecret-1 and libcrypto)
+    }
+
+    CONFIG += link_pkgconfig
+    PKGCONFIG += libsecret-1 libcrypto
+    DEFINES += QGC_LINUX_CONFIGURATION_ENCRYPTION
     HEADERS += $$PWD/src/Configuration/linux/LinuxKeyStore.h
-    SOURCES += $$PWD/src/Configuration/linux/LinuxKeyStore.cc
+    SOURCES += \
+        $$PWD/src/Configuration/linux/DataProtectorLinux.cc \
+        $$PWD/src/Configuration/linux/LinuxKeyStore.cc
 }
 
 win32 {
