@@ -12,8 +12,7 @@
         <file alias="MovimentoY.svg">res/Images/MovimentoY.svg</file>
         <file alias="MovimentoZ.svg">res/Images/MovimentoZ.svg</file>
         <file alias="buttonMap.svg">res/Images/buttonMap.svg</file>
-        <file alias="buttonMAP.svg">res/Images/buttonMAP.svg</file>
-        <file alias="buttonCAM.svg">res/Images/buttonCAM.svg</file>
+        <file alias="buttonCam.svg">res/Images/buttonCam.svg</file>
         <file alias="buttonCamera.svg">res/Images/buttonCamera.svg</file>
         <file alias="Gps_RTK.svg">res/Images/Gps_RTK.svg</file>
     </qresource>
