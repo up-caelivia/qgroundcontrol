@@ -24,10 +24,25 @@ if [[ ! -x "${BINARY}" ]]; then
     exit 1
 fi
 
-# Use the Qt libraries and plugins staged by this checkout's qmake build.
-export LD_LIBRARY_PATH="${STAGING_DIR}/usr/lib/x86_64-linux-gnu:${STAGING_DIR}/Qt/libs${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
-export QML2_IMPORT_PATH="${STAGING_DIR}/Qt/qml${QML2_IMPORT_PATH:+:${QML2_IMPORT_PATH}}"
-export QT_PLUGIN_PATH="${STAGING_DIR}/Qt/plugins"
-export QT_IM_MODULE="${QT_IM_MODULE:-qtvirtualkeyboard}"
+# Apply the staged Qt environment only to the QGC process.
+command=(
+    env
+    "LD_LIBRARY_PATH=${STAGING_DIR}/usr/lib/x86_64-linux-gnu:${STAGING_DIR}/Qt/libs${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+    "QML2_IMPORT_PATH=${STAGING_DIR}/Qt/qml${QML2_IMPORT_PATH:+:${QML2_IMPORT_PATH}}"
+    "QT_PLUGIN_PATH=${STAGING_DIR}/Qt/plugins"
+    "QT_IM_MODULE=${QT_IM_MODULE:-qtvirtualkeyboard}"
+    "${BINARY}" "$@"
+)
 
-exec "${BINARY}" "$@"
+if [[ -n "${DISPLAY:-}" ]]; then
+    exec "${command[@]}"
+fi
+
+exec 9>"${XDG_RUNTIME_DIR:-/tmp/runtime-qgc}/qgc-desktop.lock"
+if ! flock --nonblock 9; then
+    echo "The QGroundControl browser desktop is already running." >&2
+    exit 1
+fi
+
+exec xvfb-run --auto-servernum --server-args="-screen 0 1600x1000x24 -nolisten tcp" \
+    qgc-desktop.sh "${command[@]}"

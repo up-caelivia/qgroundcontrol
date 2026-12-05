@@ -2,7 +2,8 @@
     "name": "QGC UP DevContainer",
     "build": {
         "dockerfile": "../development/docker/Dockerfile",
-        "context": ".."
+        "context": "..",
+        "options": ["--platform=linux/amd64"]
     },
     "workspaceFolder": "/workspaces/qgroundcontrol",
     "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/qgroundcontrol,type=bind",
@@ -10,22 +11,25 @@
     "overrideCommand": false,
     "init": true,
     "containerEnv": {
-        "DISPLAY": "host.docker.internal:0.0",
-        "PULSE_SERVER": "${localEnv:PULSE_SERVER}",
         "QT_QPA_PLATFORM": "xcb",
         "XDG_RUNTIME_DIR": "/tmp/runtime-qgc"
     },
     "mounts": [
         "source=qgc-v44-build,target=/workspace-build,type=volume",
         "source=qgc-v44-ccache,target=/ccache,type=volume",
-        "source=qgc-v44-home,target=/home/qgc,type=volume",
-        "source=/mnt/wslg/.X11-unix,target=/tmp/.X11-unix,type=bind,readonly",
-        "source=/mnt/wslg,target=/mnt/wslg,type=bind,readonly"
+        "source=qgc-v44-home,target=/home/qgc,type=volume"
     ],
     "runArgs": [
         "--platform=linux/amd64",
         "--publish=14560:14551/udp"
     ],
+    "forwardPorts": [6080],
+    "portsAttributes": {
+        "6080": {
+            "label": "QGroundControl desktop",
+            "onAutoForward": "silent"
+        }
+    },
     "customizations": {
         "vscode": {
             "extensions": [

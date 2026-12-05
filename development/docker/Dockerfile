@@ -78,6 +78,7 @@ RUN apt-get update \
         rsync \
         speech-dispatcher \
         websockify \
+        xauth \
         x11-utils \
         x11vnc \
         xvfb \
@@ -109,6 +110,11 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x -o /tmp/nodesource_setup.sh
 
 FROM qgc-build AS qgc-gui
 
+# The custom Linux configuration backend links against libsecret.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libsecret-1-dev \
+    && rm -rf /var/lib/apt/lists/*
+
 ARG USERNAME=qgc
 ARG USER_UID=1000
 ARG USER_GID=1000
@@ -121,12 +127,13 @@ RUN groupadd --gid "${USER_GID}" "${USERNAME}" \
 COPY development/docker/entrypoint.sh /usr/local/bin/qgc-entrypoint.sh
 COPY development/docker/build-qgc.sh /usr/local/bin/qgc-build.sh
 COPY development/docker/run-qgc.sh /usr/local/bin/qgc-run.sh
+COPY development/docker/run-desktop.sh /usr/local/bin/qgc-desktop.sh
 
 RUN chmod +x /usr/local/bin/qgc-entrypoint.sh \
     /usr/local/bin/qgc-build.sh \
-    /usr/local/bin/qgc-run.sh
+    /usr/local/bin/qgc-run.sh \
+    /usr/local/bin/qgc-desktop.sh
 
-ENV DISPLAY=:0
 ENV XDG_RUNTIME_DIR=/tmp/runtime-qgc
 ENV QT_QPA_PLATFORM=xcb
 ENV LIBGL_ALWAYS_SOFTWARE=1

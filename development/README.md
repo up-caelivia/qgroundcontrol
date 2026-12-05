@@ -4,13 +4,29 @@
 
 This development environment uses [Dev Containers](https://containers.dev/) to provide consistent compilers, libraries, dependencies, and development tools across contributors.
 
-The [devcontainer configuration](../.devcontainer/devcontainer.json) provides a shared environment for building and running QGC. Developers can edit the project in VS Code and display the running application in a separate window on the Windows desktop.
+The [devcontainer configuration](../.devcontainer/devcontainer.json) provides the same Linux build and runtime environment on macOS, Windows with WSL 2, and Linux. The X server and noVNC run inside the container. A browser on the host displays QGC and sends keyboard and mouse input.
 
 The application can communicate with either a simulated vehicle or a physical Pixhawk.
 
 QGC's build and runtime environment is **containerized**. ArduPilot SITL and the Windows desktop tools are configured separately in WSL and Windows.
 
-> This document describes the initial setup and daily development workflow in the **Windows-WSL** environment. Instructions for **macOS** are planned.
+## Build and run
+
+1. Start Docker with Linux container support and install the VS Code Dev Containers extension. Use Docker Desktop on macOS or Windows, or Docker Engine on Linux. On Windows, enable Docker Desktop integration for your WSL distribution and open the checkout from a WSL terminal.
+2. From the checkout, run `git submodule update --init --recursive` and open the folder in VS Code.
+3. Select **Dev Containers: Reopen in Container**. If you already have this devcontainer, select **Dev Containers: Rebuild and Reopen in Container** to pick up the changes.
+4. In the devcontainer terminal, run:
+
+   ```bash
+   qgc-build.sh
+   qgc-run.sh
+   ```
+
+5. In your host browser, open [the QGroundControl desktop](http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale). If port `6080` is already taken on your host, use the local port shown for **QGroundControl desktop** in the VS Code **Ports** tab. Keep the port private and the terminal running while you use QGC.
+
+Run `qgc-build.sh` again after source changes. Docker must be able to run `linux/amd64` images for the existing Qt toolchain. Apple Silicon uses emulation, so the first build can take longer.
+
+For a MAVLink bridge on the host, use an address reachable from the container and the bridge's TCP port. Docker Desktop provides `host.docker.internal` for this connection.
 
 ## Windows-WSL
 
@@ -45,7 +61,7 @@ Display connections and vehicle connections follow separate paths:
 
 The verified vehicle connection uses TCP. The container connects to MAVProxy through `host.docker.internal` and the configured TCP port. Windows MAVProxy opens the Pixhawk's COM port; the current devcontainer does not expose the USB serial device directly.
 
-The devcontainer displays QGC through VcXsrv using `DISPLAY=host.docker.internal:0.0`. WSL applications connect to the same display server through the Windows host address.
+For a separate QGC window on the Windows desktop, launch it with `DISPLAY=host.docker.internal:0.0 qgc-run.sh`. WSL applications connect to VcXsrv through the Windows host address.
 
 The source checkout is mounted into the container at `/workspaces/qgroundcontrol`. Docker named volumes retain the following data across container recreation:
 
@@ -64,7 +80,7 @@ The source checkout is mounted into the container at `/workspaces/qgroundcontrol
 - **[Visual Studio Code](https://code.visualstudio.com/docs/devcontainers/containers)** installed on Windows, with the following extensions:
   - [WSL](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-wsl)
   - [Dev Containers](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers)
-- **[VcXsrv](https://sourceforge.net/projects/vcxsrv/)** installed on Windows. The documented workflow uses display `:0`, multiwindow mode, and TCP access to the X server on port `6000`. VcXsrv must be running before graphical applications are launched.
+- **[VcXsrv](https://sourceforge.net/projects/vcxsrv/)** installed on Windows for the separate QGC window and the graphical SITL commands below. The documented workflow uses display `:0`, multiwindow mode, and TCP access to the X server on port `6000`. Start VcXsrv before launching applications that use it.
 
 Windows 11 includes WSLg, but this configuration uses VcXsrv for graphical display. The workflow was verified with VcXsrv after a WSLg compositor failure was diagnosed on the development machine.
 
@@ -73,7 +89,6 @@ Windows 11 includes WSLg, but this configuration uses VcXsrv for graphical displ
 - **Git** installed in Ubuntu for cloning the repositories and initializing their submodules.
 - The QGC checkout stored in the WSL filesystem, for example `~/dev/qgroundcontrol`, and opened in VS Code from a WSL session.
 - Access to Docker Desktop from the Ubuntu terminal through the enabled WSL integration.
-- The paths `/mnt/wslg` and `/mnt/wslg/.X11-unix` present in WSL. The current devcontainer configuration still references these paths as bind mounts, including when VcXsrv is used for display.
 
 The container workflow targets Ubuntu 26.04.1 LTS hosts on x86-64. QGC uses a separate Ubuntu 20.04 container image. Its compiler, Qt 5.15.2 application libraries, Qt 6.8.3 QML tooling, clangd, and debugging tools are installed by the Dockerfile.
 
@@ -131,8 +146,7 @@ The options select separate application windows, display `:0`, clipboard sharing
 In a **devcontainer terminal**, check the connection:
 
 ```bash
-printf 'DISPLAY=%s\n' "$DISPLAY"
-timeout 10 xdpyinfo -display "$DISPLAY" >/dev/null && echo "Display connection works"
+timeout 10 xdpyinfo -display host.docker.internal:0.0 >/dev/null && echo "Display connection works"
 ```
 
 The expected display is `host.docker.internal:0.0`.
@@ -143,7 +157,7 @@ In the **devcontainer terminal**:
 
 ```bash
 qgc-build.sh
-qgc-run.sh
+DISPLAY=host.docker.internal:0.0 qgc-run.sh
 ```
 
 QGC uses Qt **5.15.2** and qmake. The Qt 6 installation supplies QML tooling.
@@ -199,7 +213,7 @@ The display command uses the Windows host address under [WSL NAT networking](htt
 
 To apply these settings automatically, add the two `export` lines to `~/.zshrc` for Zsh or `~/.bashrc` for Bash. Replace any previous conflicting `DISPLAY` assignment.
 
-These settings apply to applications launched from that WSL shell. The devcontainer has its own display setting in `devcontainer.json`.
+These settings apply to applications launched from that WSL shell. Set `DISPLAY` separately in the devcontainer terminal when launching QGC through VcXsrv.
 
 #### 3. Build ArduCopter
 
@@ -252,7 +266,7 @@ Use this sequence after completing the initial setup.
 4. In the **devcontainer terminal**, run:
 
    ```bash
-   qgc-run.sh
+   DISPLAY=host.docker.internal:0.0 qgc-run.sh
    ```
 
    Run `qgc-build.sh` first if application code has changed or has not been built yet.
@@ -272,7 +286,7 @@ Both workflows use a MAVProxy TCP listener and the same QGC settings. MAVProxy s
 | TCP `5760` | ArduCopter SITL to MAVProxy, within WSL |
 | TCP `5777` | MAVProxy to QGC, for the selected vehicle source |
 
-QGC makes an outgoing connection to MAVProxy. No additional Docker TCP port publishing is needed for this workflow. The Docker UDP mapping `14560:14551/udp` is not used by the current development workflow; its purpose and use remain future work, including when the macOS workflow is developed and validated.
+QGC connects out to MAVProxy over TCP. The devcontainer also publishes host UDP port `14560` to container UDP port `14551`.
 
 #### SITL
 
@@ -368,11 +382,10 @@ If nothing is listening, start VcXsrv with the command in **QGC setup**.
 In the **devcontainer terminal**, repeat the display check:
 
 ```bash
-printf 'DISPLAY=%s\n' "$DISPLAY"
-timeout 10 xdpyinfo -display "$DISPLAY" >/dev/null && echo "Display connection works"
+timeout 10 xdpyinfo -display host.docker.internal:0.0 >/dev/null && echo "Display connection works"
 ```
 
-If VcXsrv is listening but the connection fails, check Windows Firewall access for TCP port `6000`. A mounted X11 socket alone does not prove that a display server is reachable.
+If VcXsrv is listening but the connection fails, check Windows Firewall access for TCP port `6000`. For the browser workflow, check the forwarded port in the VS Code **Ports** tab and the output of `qgc-run.sh`.
 
 #### QGC does not detect a vehicle
 
