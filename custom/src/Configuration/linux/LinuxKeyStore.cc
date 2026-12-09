@@ -18,6 +18,7 @@ constexpr char itemLabel[] = "QGroundControl configuration wrapping key";
 template<typename T>
 using ObjectPtr = std::unique_ptr<T, decltype(&g_object_unref)>;
 
+using ServicePtr = ObjectPtr<SecretService>;
 using CollectionPtr = ObjectPtr<SecretCollection>;
 using ItemPtr = ObjectPtr<SecretItem>;
 using AttributesPtr = std::unique_ptr<GHashTable, decltype(&g_hash_table_unref)>;
@@ -30,9 +31,14 @@ void freeItems(GList* items)
 
 CollectionPtr defaultCollection()
 {
+    ServicePtr service(secret_service_get_sync(SECRET_SERVICE_NONE, nullptr, nullptr), g_object_unref);
+    if (!service) {
+        return CollectionPtr(nullptr, g_object_unref);
+    }
+
     CollectionPtr collection(
         secret_collection_for_alias_sync(
-            nullptr, "default", SECRET_COLLECTION_NONE, nullptr, nullptr),
+            service.get(), "default", SECRET_COLLECTION_NONE, nullptr, nullptr),
         g_object_unref);
 
     if (!collection || secret_collection_get_locked(collection.get())) {
@@ -43,7 +49,7 @@ CollectionPtr defaultCollection()
     GError* error = nullptr;
     CollectionPtr session(
         secret_collection_for_alias_sync(
-            nullptr, "session", SECRET_COLLECTION_NONE, nullptr, &error),
+            service.get(), "session", SECRET_COLLECTION_NONE, nullptr, &error),
         g_object_unref);
 
     if (error) {
