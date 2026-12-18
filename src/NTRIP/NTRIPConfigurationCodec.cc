@@ -84,7 +84,7 @@ QVariantMap encode(
             whitelist.append(id);
         }
 
-        profiles.append(QVariantMap {
+        QVariantMap profile {
             {QStringLiteral("id"), documentString(configuration.id)},
             {QStringLiteral("name"), documentString(configuration.name)},
             {
@@ -107,12 +107,17 @@ QVariantMap encode(
             {QStringLiteral("whitelist"), whitelist},
             {QStringLiteral("enableVRS"), configuration.enableVRS},
             {QStringLiteral("forceNtripV1"), configuration.forceNtripV1}
-        });
+        };
+        if (configuration.transport != NTRIPConfiguration::Transport::Unconfirmed) {
+            profile.insert(QStringLiteral("useTls"),
+                           configuration.transport == NTRIPConfiguration::Transport::Tls);
+        }
+        profiles.append(profile);
     }
 
     QVariantMap document {
         {QStringLiteral("fileType"), QStringLiteral("NTRIPProfiles")},
-        {QStringLiteral("version"), 1},
+        {QStringLiteral("version"), 2},
         {QStringLiteral("profiles"), profiles},
     };
     if (!profileDocument.startupProfileId.isEmpty()) {
@@ -137,7 +142,7 @@ bool decode(
     if (fileType.userType() != QMetaType::QString
         || fileType.toString() != QStringLiteral("NTRIPProfiles")
         || !readNumber(
-            document.value(QStringLiteral("version")), 1, 1, version)) {
+            document.value(QStringLiteral("version")), 1, 2, version)) {
         return fail(
             error,
             QObject::tr(
@@ -239,6 +244,16 @@ bool decode(
             profile.value(QStringLiteral("enableVRS")).toBool();
         configuration.forceNtripV1 =
             profile.value(QStringLiteral("forceNtripV1")).toBool();
+
+        if (version == 2 && profile.contains(QStringLiteral("useTls"))) {
+            const QVariant useTls = profile.value(QStringLiteral("useTls"));
+            if (useTls.userType() != QMetaType::Bool) {
+                return fail(error, QObject::tr("The stored NTRIP TLS setting is invalid."));
+            }
+            configuration.transport = useTls.toBool()
+                ? NTRIPConfiguration::Transport::Tls
+                : NTRIPConfiguration::Transport::PlainTcp;
+        }
 
         for (const QVariant& value : whitelist) {
             int id = 0;

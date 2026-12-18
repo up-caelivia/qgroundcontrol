@@ -13,6 +13,7 @@
 #include "QGCLoggingCategory.h"
 #include "QGCToolbox.h"
 
+#include <QSslError>
 #include <QUrl>
 
 QGC_LOGGING_CATEGORY(NTRIPConnectionLog, "NTRIPConnectionLog")
@@ -31,7 +32,7 @@ NTRIPConnection::NTRIPConnection(
   _connectionState = NTRIPState::uninitialised;
   _state = State::Disconnected;
 
-  _socket = new QTcpSocket(this);
+  _socket = new QSslSocket(this);
 
   _vrsSendTimer = new QTimer(this);
   _vrsSendTimer->setInterval(_vrsSendRateMSecs);
@@ -45,6 +46,11 @@ NTRIPConnection::NTRIPConnection(
     &QTimer::timeout,
     this,
     [this]() {
+      if (_usesTls() && _state == State::Connecting) {
+        _terminateTransport(EndReason::Retryable, tr("Timed out establishing TLS with the NTRIP caster."));
+        return;
+      }
+
       const QString message = _state == State::Connected
         ? tr("Timed out waiting for RTCM corrections.")
         : tr("Timed out waiting for the NTRIP caster.");
@@ -65,14 +71,31 @@ NTRIPConnection::NTRIPConnection(
     }
   );
 
-  connect(_socket, &QTcpSocket::connected,
-          this, &NTRIPConnection::_onTcpConnected);
+  if (_usesTls()) {
+    _socket->setProtocol(QSsl::TlsV1_2OrLater);
+    _socket->setPeerVerifyMode(QSslSocket::VerifyPeer);
+    connect(_socket, &QSslSocket::encrypted, this, &NTRIPConnection::_onTransportReady);
+    connect(_socket,
+            QOverload<const QList<QSslError>&>::of(&QSslSocket::sslErrors),
+            this, [this](const QList<QSslError>&) {
+              _terminateTransport(EndReason::Fatal,
+                tr("Could not verify the NTRIP caster certificate. Check the hostname and the system trust settings."));
+            });
+  } else {
+    connect(_socket, &QAbstractSocket::connected, this, &NTRIPConnection::_onTransportReady);
+  }
 
-  connect(_socket, &QTcpSocket::readyRead,
+  connect(_socket, &QIODevice::readyRead,
           this, &NTRIPConnection::_readBytes);
 
-  connect(_socket, &QTcpSocket::errorOccurred,
+  connect(_socket, &QAbstractSocket::errorOccurred,
           this, [this](QAbstractSocket::SocketError error){
+      if (_usesTls() && error == QAbstractSocket::SslHandshakeFailedError) {
+        _terminateTransport(EndReason::Fatal,
+          tr("Could not establish TLS with the NTRIP caster. Check that the host and port support TLS."));
+        return;
+      }
+
       const bool fatal = error == QAbstractSocket::SocketAccessError
         || error == QAbstractSocket::UnsupportedSocketOperationError;
       qCDebug(NTRIPConnectionLog) << "NTRIP socket error" << error;
@@ -84,7 +107,7 @@ NTRIPConnection::NTRIPConnection(
       _terminateTransport(fatal ? EndReason::Fatal : EndReason::Retryable, message);
   });
 
-  connect(_socket, &QTcpSocket::disconnected,
+  connect(_socket, &QAbstractSocket::disconnected,
           this, [this]() {
       _terminateTransport(EndReason::Retryable, tr("The NTRIP caster disconnected."));
   });
@@ -106,6 +129,15 @@ void NTRIPConnection::start()
     _socket->state() != QAbstractSocket::UnconnectedState) {
     return;
   }
+  if (_configuration.transport == NTRIPConfiguration::Transport::Unconfirmed) {
+    _terminateTransport(EndReason::Fatal, tr("Confirm the NTRIP profile transport before connecting."));
+    return;
+  }
+  if (_usesTls() && !QSslSocket::supportsSsl()) {
+    _terminateTransport(EndReason::Fatal, tr("TLS is unavailable in this QGroundControl installation."));
+    return;
+  }
+
   qCDebug(NTRIPConnectionLog) << "Connecting to NTRIP caster";
 
   _state = State::Connecting;
@@ -116,9 +148,16 @@ void NTRIPConnection::start()
   }
 
   _attemptTimer->start();
-  _socket->connectToHost(
-    _configuration.hostAddress,
-    _configuration.port);
+  if (_usesTls()) {
+    _socket->connectToHostEncrypted(_configuration.hostAddress, _configuration.port);
+  } else {
+    _socket->connectToHost(_configuration.hostAddress, _configuration.port);
+  }
+}
+
+bool NTRIPConnection::_usesTls() const
+{
+  return _configuration.transport == NTRIPConfiguration::Transport::Tls;
 }
 
 void NTRIPConnection::stop()
@@ -152,8 +191,13 @@ void NTRIPConnection::_terminateTransport(NTRIPConnection::EndReason reason, con
   emit connectionEnded(reason, message);
 }
 
-void NTRIPConnection::_onTcpConnected() {
-  qCDebug(NTRIPConnectionLog) << "NTRIP TCP connected";
+void NTRIPConnection::_onTransportReady()
+{
+  if (_closed || (_usesTls() && !_socket->isEncrypted())) {
+    return;
+  }
+
+  qCDebug(NTRIPConnectionLog) << "NTRIP transport ready";
 
   if (!_configuration.mountpoint.isEmpty()) {
     _state = State::RequestStream;
@@ -259,7 +303,7 @@ void NTRIPConnection::_parse(const QByteArray &buffer) {
 
 void NTRIPConnection::_readBytes(void) {
   qCDebug(NTRIPConnectionLog) << "Reading bytes";
-  if (_closed || !_socket) {
+  if (_closed || (_usesTls() && !_socket->isEncrypted())) {
     return;
   }
 
@@ -378,6 +422,10 @@ QByteArray NTRIPConnection::_dechunk(const QByteArray &data) {
 }
 
 void NTRIPConnection::_sendNmeaGga() {
+  if (_closed || (_usesTls() && !_socket->isEncrypted())) {
+    return;
+  }
+
   qCDebug(NTRIPConnectionLog) << "Sending NMEA GGA";
 
   if (!_toolbox->multiVehicleManager()->activeVehicleAvailable()) {

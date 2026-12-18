@@ -15,14 +15,21 @@
 #include "NTRIPManager.h"
 #include "QGCApplication.h"
 
+#include <QFile>
 #include <QHostAddress>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QProcess>
 #include <QSemaphore>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QStringList>
+#include <QSslConfiguration>
+#include <QSslKey>
+#include <QSslSocket>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTemporaryDir>
 
 #include <memory>
 #include <utility>
@@ -38,6 +45,7 @@ NTRIPConfiguration profile(quint16 port = 2101)
     configuration.port = port;
     configuration.username = QStringLiteral("test-user");
     configuration.password = QStringLiteral("original-secret");
+    configuration.transport = NTRIPConfiguration::Transport::PlainTcp;
     configuration.enableVRS = false;
     return configuration;
 }
@@ -48,6 +56,31 @@ QVariantMap profileDocument(const NTRIPConfiguration& configuration)
     document.profiles.insert(configuration.id, configuration);
     return NTRIPConfigurationCodec::encode(document);
 }
+
+class TlsCaster final : public QTcpServer
+{
+public:
+    explicit TlsCaster(const QSslConfiguration& configuration)
+        : _configuration(configuration)
+    {
+    }
+
+    QSslSocket* peer() const { return _peer; }
+
+protected:
+    void incomingConnection(qintptr descriptor) override
+    {
+        _peer = new QSslSocket(this);
+        _peer->setSslConfiguration(_configuration);
+        if (_peer->setSocketDescriptor(descriptor)) {
+            _peer->startServerEncryption();
+        }
+    }
+
+private:
+    const QSslConfiguration _configuration;
+    QSslSocket* _peer = nullptr;
+};
 
 class ControlledStore final : public ConfigurationStoreInterface
 {
@@ -603,6 +636,176 @@ void NTRIPManagerTest::_persistsStartupProfile()
     QVERIFY(!store->document().contains(storageKey));
     QCOMPARE(restored.connectionState(), NTRIPConnection::Connected);
     restored.disconnectConnection();
+}
+
+void NTRIPManagerTest::_legacyStartupRequiresTransportConfirmation()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+
+    const auto configuration = profile(server.serverPort());
+    QVariantMap document = profileDocument(configuration);
+    QVariantMap storedProfile = document.value(QStringLiteral("profiles")).toList().first().toMap();
+    storedProfile.remove(QStringLiteral("useTls"));
+    document.insert(QStringLiteral("profiles"), QVariantList{storedProfile});
+    document.insert(QStringLiteral("version"), 1);
+    document.insert(QStringLiteral("startupProfileId"), configuration.id);
+
+    auto store = std::make_shared<ControlledStore>(document);
+    NTRIPManager manager(qgcApp(), qgcApp()->toolbox(), store);
+    manager.setToolbox(qgcApp()->toolbox());
+    QTRY_VERIFY(manager.storageReady() && !manager.storageBusy());
+
+    QVERIFY(manager.connectionId().isEmpty());
+    QVERIFY(!server.hasPendingConnections());
+    QVERIFY(!manager.connectConfiguration(configuration.id));
+    QCOMPARE(store->document(), document);
+
+    QVariantMap values = manager.configuration(configuration.id);
+    QVERIFY(!values.contains(QStringLiteral("useTls")));
+    QVERIFY(values.value(QStringLiteral("connectAtStartup")).toBool());
+    values.insert(QStringLiteral("useTls"), false);
+
+    QCOMPARE(manager.updateConfiguration(configuration.id, values), NTRIPManager::Accepted);
+    QTRY_VERIFY(!manager.storageBusy());
+    QCOMPARE(store->document().value(QStringLiteral("version")).toInt(), 2);
+    QCOMPARE(store->document().value(QStringLiteral("startupProfileId")).toString(), configuration.id);
+
+    QVERIFY(manager.connectConfiguration(configuration.id));
+    QTRY_VERIFY(server.hasPendingConnections());
+    manager.disconnectConnection();
+}
+
+void NTRIPManagerTest::_tlsDoesNotSendPlaintextToCaster()
+{
+    if (!QSslSocket::supportsSsl()) {
+        QSKIP("A Qt TLS backend is required for the TLS transport test.");
+    }
+
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+
+    auto configuration = profile(server.serverPort());
+    configuration.transport = NTRIPConfiguration::Transport::Tls;
+    configuration.mountpoint = QStringLiteral("TEST");
+    NTRIPConnection connection(configuration);
+    QSignalSpy ended(&connection, &NTRIPConnection::connectionEnded);
+
+    connection.start();
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> peer(server.nextPendingConnection());
+    QVERIFY(peer);
+    QTRY_VERIFY(peer->bytesAvailable() > 0);
+    QByteArray received = peer->readAll();
+    QCOMPARE(static_cast<unsigned char>(received.at(0)), static_cast<unsigned char>(0x16));
+    QCOMPARE(connection.state(), NTRIPConnection::Connecting);
+
+    QVERIFY(peer->write("HTTP/1.1 400 Bad Request\r\n\r\n") > 0);
+    QTRY_COMPARE(ended.count(), 1);
+    QCOMPARE(connection.state(), NTRIPConnection::Disconnected);
+    received += peer->readAll();
+    QVERIFY(!received.contains("GET "));
+    QVERIFY(!received.contains("Authorization:"));
+    QVERIFY(!received.contains("original-secret"));
+    QVERIFY(!received.contains("$GPGGA"));
+    QVERIFY(!server.hasPendingConnections());
+}
+
+void NTRIPManagerTest::_tlsCertificateVerification_data()
+{
+    QTest::addColumn<bool>("trusted");
+    QTest::newRow("trusted") << true;
+    QTest::newRow("untrusted") << false;
+}
+
+void NTRIPManagerTest::_tlsCertificateVerification()
+{
+    QFETCH(bool, trusted);
+    if (!QSslSocket::supportsSsl()) {
+        QSKIP("A Qt TLS backend is required for the TLS transport test.");
+    }
+
+    const QString openssl = QStandardPaths::findExecutable(QStringLiteral("openssl"));
+    if (openssl.isEmpty()) {
+        QSKIP("The OpenSSL command-line tool is required to generate the loopback test certificate.");
+    }
+
+    QTemporaryDir credentials;
+    QVERIFY(credentials.isValid());
+    const QString certificatePath = credentials.filePath(QStringLiteral("localhost.crt"));
+    const QString keyPath = credentials.filePath(QStringLiteral("localhost.key"));
+
+    QProcess generator;
+    generator.start(openssl, {
+        QStringLiteral("req"), QStringLiteral("-x509"),
+        QStringLiteral("-newkey"), QStringLiteral("rsa:2048"),
+        QStringLiteral("-nodes"), QStringLiteral("-days"), QStringLiteral("1"),
+        QStringLiteral("-subj"), QStringLiteral("/CN=QGroundControl localhost test"),
+        QStringLiteral("-addext"), QStringLiteral("subjectAltName=IP:127.0.0.1"),
+        QStringLiteral("-out"), certificatePath,
+        QStringLiteral("-keyout"), keyPath
+    });
+    QVERIFY2(generator.waitForFinished(15000), qPrintable(generator.errorString()));
+    QCOMPARE(generator.exitStatus(), QProcess::NormalExit);
+    QVERIFY2(generator.exitCode() == 0, generator.readAllStandardError().constData());
+
+    QFile certificateFile(certificatePath);
+    QFile keyFile(keyPath);
+    QVERIFY(certificateFile.open(QIODevice::ReadOnly));
+    QVERIFY(keyFile.open(QIODevice::ReadOnly));
+    const QSslCertificate certificate(&certificateFile);
+    const QSslKey key(&keyFile, QSsl::Rsa);
+    QVERIFY(!certificate.isNull());
+    QVERIFY(!key.isNull());
+
+    struct RestoreSslConfiguration {
+        const QSslConfiguration original = QSslConfiguration::defaultConfiguration();
+        ~RestoreSslConfiguration() { QSslConfiguration::setDefaultConfiguration(original); }
+    } restore;
+
+    auto clientConfiguration = restore.original;
+    clientConfiguration.setCaCertificates(trusted ? QList<QSslCertificate>{certificate}
+                                                  : QList<QSslCertificate>{});
+    QSslConfiguration::setDefaultConfiguration(clientConfiguration);
+
+    auto serverConfiguration = restore.original;
+    serverConfiguration.setLocalCertificate(certificate);
+    serverConfiguration.setPrivateKey(key);
+    serverConfiguration.setProtocol(QSsl::TlsV1_2OrLater);
+    TlsCaster server(serverConfiguration);
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+
+    auto configuration = profile(server.serverPort());
+    configuration.transport = NTRIPConfiguration::Transport::Tls;
+    configuration.mountpoint = QStringLiteral("TEST");
+    NTRIPConnection connection(configuration);
+    bool ended = false;
+    auto reason = NTRIPConnection::EndReason::Requested;
+    connect(&connection, &NTRIPConnection::connectionEnded, this,
+            [&](NTRIPConnection::EndReason endReason, const QString&) {
+        ended = true;
+        reason = endReason;
+    });
+
+    connection.start();
+    QTRY_VERIFY(server.peer());
+    if (!trusted) {
+        QTRY_VERIFY(ended);
+        QCOMPARE(reason, NTRIPConnection::EndReason::Fatal);
+        QCOMPARE(connection.state(), NTRIPConnection::Disconnected);
+        QVERIFY(server.peer()->readAll().isEmpty());
+        return;
+    }
+
+    QTRY_VERIFY(server.peer()->isEncrypted());
+    QTRY_VERIFY(server.peer()->peek(server.peer()->bytesAvailable()).contains("\r\n\r\n"));
+    const QByteArray request = server.peer()->readAll();
+    QVERIFY(request.startsWith("GET /TEST HTTP/1.1\r\n"));
+    QVERIFY(request.contains("Authorization: Basic "));
+
+    QVERIFY(server.peer()->write("HTTP/1.1 200 OK\r\nContent-Type: gnss/data\r\n\r\n") > 0);
+    QTRY_COMPARE(connection.state(), NTRIPConnection::Connected);
+    QVERIFY(!ended);
 }
 
 void NTRIPManagerTest::_unsupportedDocumentIsNotOverwritten()

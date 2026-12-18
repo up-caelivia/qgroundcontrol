@@ -583,6 +583,10 @@ bool NTRIPManager::connectConfiguration(const QString& id)
         return _reportError(tr("The selected NTRIP configuration does not exist."));
     }
 
+    if (it->transport == NTRIPConfiguration::Transport::Unconfirmed) {
+        return _reportError(tr("Edit and save this NTRIP profile to confirm whether it uses TLS."));
+    }
+
     _session.profile = it.value();
     return _startConnectionAttempt();
 }

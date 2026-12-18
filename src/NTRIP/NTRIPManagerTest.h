@@ -33,5 +33,9 @@ private slots:
     void _shutdownFailureCanRetry();
     void _connectionDuringPendingDeletion();
     void _persistsStartupProfile();
+    void _legacyStartupRequiresTransportConfirmation();
+    void _tlsDoesNotSendPlaintextToCaster();
+    void _tlsCertificateVerification_data();
+    void _tlsCertificateVerification();
     void _unsupportedDocumentIsNotOverwritten();
 };

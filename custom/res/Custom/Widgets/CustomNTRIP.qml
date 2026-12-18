@@ -87,7 +87,7 @@ Rectangle {
     function openEditor(id) {
         var values = id ? _manager.configuration(id) : {
             name: "", hostAddress: "", port: "", username: "", mountpoint: "",
-            whitelist: "", enableVRS: true, forceNtripV1: false, hasPassword: false
+            whitelist: "", enableVRS: true, forceNtripV1: false, useTls: true, hasPassword: false
         }
         if (id && !values.id) {
             _errorText = qsTr("The selected profile no longer exists.")
@@ -533,6 +533,7 @@ Rectangle {
                     password: password,
                     mountpoint: mountpointField.text,
                     whitelist: whitelistField.text,
+                    useTls: useTlsCheckBox.checked,
                     enableVRS: vrsCheckBox.checked,
                     forceNtripV1: ntripV1CheckBox.checked,
                     connectAtStartup: connectAtStartupCheckbox.checked
@@ -651,6 +652,26 @@ Rectangle {
                             color: qgcPal.windowShadeDark
                         }
 
+                        QGCCheckBox {
+                            id: useTlsCheckBox
+                            Layout.columnSpan: editorGrid.columns
+                            text: qsTr("Use TLS")
+                            checked: settingsLoader.editingConfiguration.useTls !== false
+                        }
+                        QGCLabel {
+                            Layout.columnSpan: editorGrid.columns
+                            Layout.fillWidth: true
+                            visible: settingsLoader.editingConfiguration.useTls === undefined
+                            wrapMode: Text.WordWrap
+                            text: qsTr("Confirm the transport and save this profile before connecting.")
+                        }
+                        QGCLabel {
+                            Layout.columnSpan: editorGrid.columns
+                            Layout.fillWidth: true
+                            visible: !useTlsCheckBox.checked
+                            wrapMode: Text.WordWrap
+                            text: qsTr("NTRIP credentials and any vehicle positions sent to the caster will travel unencrypted.")
+                        }
                         QGCCheckBox {
                             id: connectAtStartupCheckbox
                             Layout.columnSpan: editorGrid.columns

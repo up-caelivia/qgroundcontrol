@@ -14,6 +14,12 @@
 
 struct NTRIPConfiguration
 {
+    enum class Transport {
+        Unconfirmed,
+        Tls,
+        PlainTcp
+    };
+
     QString id;
     QString name;
     QString hostAddress;
@@ -25,6 +31,7 @@ struct NTRIPConfiguration
 
     QSet<int> whitelist;
 
+    Transport transport = Transport::Unconfirmed;
     bool enableVRS = true;
     bool forceNtripV1 = false;
 };

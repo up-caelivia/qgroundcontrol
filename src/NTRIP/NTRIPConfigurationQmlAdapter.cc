@@ -62,6 +62,11 @@ bool fromValues(
         }
     }
 
+    const QVariant useTls = values.value(QStringLiteral("useTls"));
+    if (useTls.userType() != QMetaType::Bool) {
+        return fail(error, QObject::tr("Choose whether this NTRIP profile uses TLS."));
+    }
+
     if (values.value(QStringLiteral("enableVRS")).userType()
             != QMetaType::Bool
         || values.value(QStringLiteral("forceNtripV1")).userType()
@@ -72,6 +77,9 @@ bool fromValues(
     }
 
     Input candidate;
+    candidate.values.transport = useTls.toBool()
+        ? NTRIPConfiguration::Transport::Tls
+        : NTRIPConfiguration::Transport::PlainTcp;
 
     candidate.values.name =
         values.value(QStringLiteral("name")).toString().trimmed();
@@ -208,7 +216,7 @@ QVariantMap toValues(
         whitelist.append(QString::number(id));
     }
 
-    return {
+    QVariantMap values {
         {QStringLiteral("id"), configuration.id},
         {QStringLiteral("name"), configuration.name},
         {QStringLiteral("hostAddress"), configuration.hostAddress},
@@ -221,6 +229,11 @@ QVariantMap toValues(
         {QStringLiteral("hasPassword"), !configuration.password.isEmpty()},
         {QStringLiteral("passwordAction"), QStringLiteral("keep")}
     };
+    if (configuration.transport != NTRIPConfiguration::Transport::Unconfirmed) {
+        values.insert(QStringLiteral("useTls"),
+                      configuration.transport == NTRIPConfiguration::Transport::Tls);
+    }
+    return values;
 }
 
 } // namespace NTRIPConfigurationQmlAdapter

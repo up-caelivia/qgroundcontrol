@@ -12,7 +12,7 @@
 #include <QByteArray>
 #include <QObject>
 #include <QString>
-#include <QTcpSocket>
+#include <QSslSocket>
 #include <QTimer>
 #include <QUrl>
 
@@ -82,8 +82,9 @@ private:
     State _state = State::Disconnected;
     bool _receivingData = false;
 
-    // TCP connection and NTRIP request
-    void _onTcpConnected();
+    // Transport readiness and NTRIP request
+    void _onTransportReady();
+    bool _usesTls() const;
     void _hardwareConnect();
     bool _readHandshakeLine(QByteArray& line);
     qint64 _handshakeBytesRead = 0;
@@ -100,7 +101,7 @@ private:
     QGCToolbox* _toolbox = nullptr;
 
     // Connection and session state
-    QTcpSocket* _socket = nullptr;
+    QSslSocket* _socket = nullptr;
     QUrl _ntripURL;
     NTRIPState _connectionState;
     bool _closed = false;
