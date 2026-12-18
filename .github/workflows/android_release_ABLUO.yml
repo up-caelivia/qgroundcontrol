@@ -2,6 +2,7 @@
 name: Android 64-bit Release
 
 on:
+  workflow_dispatch:
   push:
     tags:
       - 'v*-ABLUO'
