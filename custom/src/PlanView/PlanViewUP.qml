@@ -613,7 +613,6 @@ Item {
             KmlPolygonOverlay {
                 polygonModel: KmlPolygonLoader.polygons
                 map: editorMap
-                popupMenuComponent: polygonRightClickMenu
                 root: _root 
                 selectedPolygon: KmlPolygonLoader.selectedPolygon
             }               

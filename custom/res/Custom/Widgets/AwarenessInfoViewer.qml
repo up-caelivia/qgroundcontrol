@@ -14,9 +14,18 @@ QGCFlickable {
     contentHeight:  awarenessViewerRect.height
     clip:           true
 
-    property var    polygonGeoAwareness: []
+    property var    polygonGeoAwareness: null
     property var    kmlPolygonLoader: []
     property var    callback: []
+
+    readonly property var _polygon: polygonGeoAwareness || ({
+        name: "",
+        id: "",
+        activationDate: new Date(NaN),
+        deactivationDate: new Date(NaN),
+        activationSchedule: "",
+        description: ""
+    })
 
     readonly property real  _editFieldWidth:    Math.min(width - _margin * 2, ScreenTools.defaultFontPixelWidth * 15)
     readonly property real  _margin:            ScreenTools.defaultFontPixelWidth / 2
@@ -67,7 +76,7 @@ QGCFlickable {
                         id:             nameSection
                         anchors.left:   parent.left
                         anchors.right:  parent.right
-                        text:           polygonGeoAwareness.name
+                        text:           _polygon.name
                         wrapMode:       Text.Wrap
                     }
 
@@ -82,33 +91,33 @@ QGCFlickable {
                         QGCLabel {
                             text:               qsTr("Lower limit: ")
                             Layout.fillWidth:   true
-                            visible:            polygonGeoAwareness.hmin != undefined   
+                            visible:            _polygon.hmin != undefined
                         }
                         QGCLabel {
-                            text:               polygonGeoAwareness.hmin + " m"
+                            text:               _polygon.hmin + " m"
                             Layout.fillWidth:   true
-                            visible:            polygonGeoAwareness.hmin != undefined 
+                            visible:            _polygon.hmin != undefined
                         }
 
                         QGCLabel {
                             text:               qsTr("Higher limit: ")
                             Layout.fillWidth:   true
-                            visible:            polygonGeoAwareness.hmax != undefined 
+                            visible:            _polygon.hmax != undefined
                         }
                         QGCLabel {
-                            text:               polygonGeoAwareness.hmax + " m"
+                            text:               _polygon.hmax + " m"
                             Layout.fillWidth:   true
-                            visible:            polygonGeoAwareness.hmax != undefined 
+                            visible:            _polygon.hmax != undefined
                         }
 
                         QGCLabel {
                             text:               qsTr("ID: ")
                             Layout.fillWidth:   true
-                            visible:            polygonGeoAwareness.id || polygonGeoAwareness.id != ""
+                            visible:            !!_polygon.id
                         }
                         QGCLabel {
-                            text:               polygonGeoAwareness.id
-                            visible:            polygonGeoAwareness.id || polygonGeoAwareness.id != ""
+                            text:               _polygon.id
+                            visible:            !!_polygon.id
                         }
 
                         QGCLabel {
@@ -118,7 +127,7 @@ QGCFlickable {
                         Rectangle {
                             width: ScreenTools.defaultFontPixelHeight * 1.2
                             height: width
-                            color: polygonGeoAwareness.color ? polygonGeoAwareness.color : "red"
+                            color: _polygon.color ? _polygon.color : "red"
                             border.color: "black"
                             radius: 2
                             Layout.alignment: Qt.AlignVCenter
@@ -130,7 +139,7 @@ QGCFlickable {
                         anchors.left:   parent.left
                         anchors.right:  parent.right
                         text:           qsTr( "Time validity")
-                        visible:        !isNaN(polygonGeoAwareness.activationDate.getTime()) || !isNaN(polygonGeoAwareness.deactivationDate.getTime())
+                        visible:        !isNaN(_polygon.activationDate.getTime()) || !isNaN(_polygon.deactivationDate.getTime())
                     }
 
                     GridLayout {
@@ -144,29 +153,29 @@ QGCFlickable {
                         QGCLabel {
                             text:               qsTr( "activation date: ")
                             Layout.fillWidth:   true
-                            visible:            !isNaN(polygonGeoAwareness.activationDate.getTime())
+                            visible:            !isNaN(_polygon.activationDate.getTime())
                         }
                         QGCLabel {
-                            text:               polygonGeoAwareness.activationDate
+                            text:               _polygon.activationDate
                             Layout.fillWidth:   true
-                            visible:            !isNaN(polygonGeoAwareness.activationDate.getTime())
+                            visible:            !isNaN(_polygon.activationDate.getTime())
                         }
 
                         QGCLabel {
                             text:               qsTr( "deactivation date: ")
                             Layout.fillWidth:   true
-                            visible:            !isNaN(polygonGeoAwareness.deactivationDate.getTime())
+                            visible:            !isNaN(_polygon.deactivationDate.getTime())
                         }
                         QGCLabel {
-                            text:               polygonGeoAwareness.deactivationDate
+                            text:               _polygon.deactivationDate
                             Layout.fillWidth:   true
-                            visible:            !isNaN(polygonGeoAwareness.deactivationDate.getTime())
+                            visible:            !isNaN(_polygon.deactivationDate.getTime())
                         }
                         QGCLabel {
-                            text:               polygonGeoAwareness.activationSchedule
+                            text:               _polygon.activationSchedule
                             Layout.fillWidth:   true
                             Layout.columnSpan:  2
-                            visible:            (polygonGeoAwareness.activationSchedule.length > 0)
+                            visible:            (_polygon.activationSchedule.length > 0)
                         }
                     } // GridLayout
 
@@ -182,7 +191,7 @@ QGCFlickable {
                         anchors.left:       parent.left
                         anchors.right:      parent.right
                         wrapMode:           Text.WordWrap
-                        text:               polygonGeoAwareness.description
+                        text:               _polygon.description
                         visible:            descriptionSection.checked
                     }
 
