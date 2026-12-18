@@ -4,6 +4,8 @@
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 
+#include <limits>
+
 #include <QtEndian>
 
 #include <cstring>
