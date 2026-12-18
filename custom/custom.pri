@@ -41,7 +41,12 @@ win32 {
     FILEVER_MINOR = $$member(VERSION_PARTS, 1)
     FILEVER_PATCH = $$member(VERSION_PARTS, 2)
 
-    VERSION = $$sprintf("%1.%2.%3", $$FILEVER_MAJOR, $$FILEVER_MINOR, $$FILEVER_PATCH)
+    contains(VERSION_NUMBERS, ^[0-9]+[.][0-9]+[.][0-9]+$) {
+        VERSION = $$sprintf("%1.%2.%3", $$FILEVER_MAJOR, $$FILEVER_MINOR, $$FILEVER_PATCH)
+    } else {
+        VERSION = 0.0.0
+        CUSTOM_QGC_VERSION = $$APP_VERSION_STR
+    }
 
 } 
 DEFINES += APP_VERSION_STR=\"\\\"$$CUSTOM_QGC_VERSION\\\"\"

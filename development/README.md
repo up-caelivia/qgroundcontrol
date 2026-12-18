@@ -10,7 +10,33 @@ The application can communicate with either a simulated vehicle or a physical Pi
 
 QGC's build and runtime environment is **containerized**. ArduPilot SITL and the Windows desktop tools are configured separately in WSL and Windows.
 
-> This document describes the initial setup and daily development workflow in the **Windows-WSL** environment. Instructions for **macOS** are planned.
+> The devcontainer section describes the **Windows-WSL** Linux workflow. The Windows container section describes a native Windows build. Instructions for **macOS** are planned.
+
+## Native Windows build in a container
+
+The Windows build image installs MSVC 2019 Build Tools, the Windows SDK, Qt 5.15.2, JOM, and GStreamer 1.18.1. It produces a release executable using qmake. Run the staged application on Windows to test Windows-specific behavior such as DPAPI.
+
+The image uses Windows Server Core LTSC 2022 and requires Docker Desktop in Windows-container mode on a compatible Windows host. Check the [Windows container version compatibility documentation](https://learn.microsoft.com/en-us/virtualization/windowscontainers/deploy-containers/version-compatibility) for the host and isolation mode. The image and toolchain require substantial disk space and network access. This workflow has not yet been validated on a Windows host.
+
+Use a Windows checkout with its Git submodules initialized and tags available. From PowerShell in the repository root, build the image:
+
+```powershell
+docker build -f development/docker/windows/Dockerfile -t qgc-windows-build .
+```
+
+Create a build directory outside the checkout, then mount both directories. Replace the build path with the desired output location:
+
+```powershell
+New-Item -ItemType Directory -Force C:\qgc-build-windows | Out-Null
+docker run --rm `
+  --mount "type=bind,source=$((Get-Location).Path),target=C:\workspaces\qgroundcontrol" `
+  --mount "type=bind,source=C:\qgc-build-windows,target=C:\workspace-build" `
+  qgc-windows-build
+```
+
+The build uses four jobs. Pass `-e QGC_BUILD_JOBS=2` before the image name to use two. The executable and deployed dependencies are placed in `C:\qgc-build-windows\staging`. Run the executable from that directory on the Windows host.
+
+UP is selected when `custom/create_ABLUO` is absent. For ABLUO, use a separate checkout with that marker present and a separate build directory. The ABLUO qmake rules can copy Android assets into the checkout during the build. Confirm the selected variant in qmake's output. Use the same application variant and Stable build flavor when testing an upgrade.
 
 ## Windows-WSL
 
