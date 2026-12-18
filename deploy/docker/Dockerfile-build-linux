@@ -41,6 +41,7 @@ RUN apt-get update && apt-get -y --quiet --no-install-recommends install \
 		libgstreamer1.0-0 \
 		libgstreamer1.0-dev \
 		libsdl2-dev \
+		libsecret-1-dev \
 		libssl-dev \
 		libudev-dev \
 		locales \

@@ -44,6 +44,7 @@ RUN apt-get update \
         libgstreamer1.0-dev \
         libssl-dev \
         libsdl2-dev \
+        libsecret-1-dev \
         libspeechd-dev \
         libudev-dev \
         libunwind-dev \

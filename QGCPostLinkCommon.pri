@@ -159,6 +159,10 @@ LinuxBuild {
         include($$PWD/custom/custom_deploy.pri)
     }
 
+    contains(DEFINES, QGC_HAS_CONFIGURATION_ENCRYPTION) {
+        QMAKE_POST_LINK += && bash "$$SOURCE_DIR/deploy/stage-linux-ntrip-libs.sh" "$$DESTDIR/Qt/libs"
+    }
+
     QMAKE_POST_LINK += && SEARCHDIR="$$DESTDIR/Qt" RPATHDIR="$$DESTDIR/Qt/libs" "$$PWD/deploy/linux-fixup-rpaths.bash"
 
     # https://doc.qt.io/qt-5/qt-conf.html

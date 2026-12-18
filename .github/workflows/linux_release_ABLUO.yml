@@ -49,7 +49,7 @@ jobs:
 
 
       - name: Install QGC source dependencies
-        run:  sudo apt-get install -y libsdl2-dev
+        run:  sudo apt-get install -y libsdl2-dev libsecret-1-dev libssl-dev
 
       - name: Install gstreamer
         working-directory:  ${{ github.workspace }}
