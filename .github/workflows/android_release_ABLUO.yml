@@ -1,5 +1,5 @@
 # The 64 bit version of these actions should be kept in sync
-name: Android 64-bit Release
+name: Android 64-bit Release ABLUO
 
 on:
   workflow_dispatch:
