@@ -21,7 +21,6 @@ jobs:
     runs-on: windows-2022
 
     env:
-      ARTIFACT: QGroundControlUP-installer-${{ github.ref_name }}.exe
       ARTIFACT_FILENAME: QGroundControlUP-installer.exe
 
     steps:
@@ -108,14 +107,19 @@ jobs:
         run: |
           if exist "%RUNNER_TEMP%\shadow_build_dir\staging" dir "%RUNNER_TEMP%\shadow_build_dir\staging"
 
+      - name: Prepare artifact name
+        id: artifact_name
+        shell: bash
+        run: echo "ref=${GITHUB_REF_NAME//\//-}" >> "$GITHUB_OUTPUT"
+
       - name: Save installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.ARTIFACT }}
+          name: QGroundControlUP-installer-${{ steps.artifact_name.outputs.ref }}.exe
           path: ${{ runner.temp }}\shadow_build_dir\staging\${{ env.ARTIFACT_FILENAME }}
 
       - name: Save PDB artifact
         uses: actions/upload-artifact@v4
         with:
-          name: qgroundcontrolUP-${{ github.ref_name }}.pdb
+          name: qgroundcontrolUP-${{ steps.artifact_name.outputs.ref }}.pdb
           path: ${{ runner.temp }}\shadow_build_dir\staging\qgroundcontrolUP.pdb

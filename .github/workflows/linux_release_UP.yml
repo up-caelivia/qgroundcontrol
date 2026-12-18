@@ -21,7 +21,6 @@ jobs:
     runs-on:  ubuntu-22.04
 
     env:
-      ARTIFACT:     QGroundControlUP-${{ github.ref_name }}.AppImage
       ARTIFACT_FILENAME:     QGroundControlUP.AppImage
 
     steps:
@@ -101,8 +100,12 @@ jobs:
         working-directory:  ${{ runner.temp }}/shadow_build_dir
         run:                ${SOURCE_DIR}/custom/deploy/create_linux_appimage_UP.sh ${SOURCE_DIR} ./staging ./package;
 
+      - name: Prepare artifact name
+        id: artifact_name
+        run: echo "ref=${GITHUB_REF_NAME//\//-}" >> "$GITHUB_OUTPUT"
+
       - name: Save artifact
         uses: actions/upload-artifact@master
         with:
-          name: ${{ env.ARTIFACT }}
+          name: QGroundControlUP-${{ steps.artifact_name.outputs.ref }}.AppImage
           path: ${{ runner.temp }}/shadow_build_dir/package/${{ env.ARTIFACT_FILENAME }}
