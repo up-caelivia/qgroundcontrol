@@ -17,10 +17,13 @@
         <file alias="Gps_RTK.svg">res/Images/Gps_RTK.svg</file>
     </qresource>
     <qresource prefix="/qmlimages">
+        <file alias="compassInstrumentDial.svg">res/Images/compassInstrumentDial.svg</file>
+        <file alias="compassInstrumentArrow.svg">res/Images/compassInstrumentArrow.svg</file>
+        <file alias="crossHair.svg">res/Images/crossHair.svg</file>
+        <file alias="attitudeDial.svg">res/Images/attitudeDial.svg</file>
+        <file alias="attitudePointer.svg">res/Images/attitudePointer.svg</file>
         <file alias="vehicleArrowOpaque.svg">res/Images/Puntatore1.svg</file>
         <file alias="vehicleArrowOutline.svg">res/Images/Puntatore1.svg</file>
-        <file alias="compassInstrumentArrow.svg">res/Images/compassInstrumentArrow.svg</file>
-        <file alias="attitudePointer.svg">res/Images/attitudePointer.svg</file>
         <file alias="MapAddMission.svg">res/Images/MapAddMission.svg</file>
         <file alias="MapAddMissionBlack.svg">res/Images/MapAddMissionBlack.svg</file>
         <file alias="PaperPlane.svg">res/Images/PaperPlane.svg</file>
@@ -28,11 +31,8 @@
         <file alias="MapSyncBlack.svg">res/Images/MapSync.svg</file>
         <file alias="MapSyncChanged.svg">res/Images/MapSync.svg</file>
         <file alias="Megaphone.svg">res/Images/Megaphone.svg</file>
-        <file alias="crossHair.svg">res/Images/crossHair.svg</file>
         <file alias="pilotIcon.svg">res/Images/PilotIcon.svg</file>
         <file alias="ROI.svg">res/Images/ROI.svg</file>
-        <file alias="compassInstrumentDial.svg">res/Images/compassInstrumentDial.svg</file>
-        <file alias="attitudeDial.svg">res/Images/attitudeDial.svg</file>
         <file alias="TelemRSSI.svg">res/Images/TelemRSSI.svg</file>
     </qresource>
     <qresource prefix="/Custom/Widgets">
