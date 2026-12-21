@@ -328,6 +328,15 @@ bool NTRIPManager::reloadConfigurations()
             const bool success = result.success
                 && NTRIPConfigurationCodec::decode(result.document, candidate, error);
 
+            if (!success && error.isEmpty()) {
+                error = tr("Cannot load NTRIP configurations.");
+            }
+            const QString loadError = success ? QString{} : error;
+            if (_storageLoadError != loadError) {
+                _storageLoadError = loadError;
+                emit storageLoadErrorChanged();
+            }
+
             if (success) {
                 _profileDocument = candidate;
                 _storageReady = true;
@@ -337,10 +346,6 @@ bool NTRIPManager::reloadConfigurations()
                     _reportError(result.error);
                 }
             } else {
-                if (error.isEmpty()) {
-                    error = tr("Cannot load NTRIP configurations.");
-                }
-
                 _reportError(error);
             }
 

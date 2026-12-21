@@ -825,6 +825,8 @@ void NTRIPManagerTest::_unsupportedDocumentIsNotOverwritten()
     QVERIFY(!manager.storageReady());
     QVERIFY(manager.configurations().isEmpty());
     QCOMPARE(errors.count(), 1);
+    QVERIFY(!manager.storageLoadError().isEmpty());
+    QCOMPARE(manager.storageLoadError(), errors.constFirst().constFirst().toString());
     QCOMPARE(store->writeCount(), 0);
     QVERIFY(store->document() == unsupported);
 }

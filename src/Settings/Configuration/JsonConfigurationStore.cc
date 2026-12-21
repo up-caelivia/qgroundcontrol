@@ -262,6 +262,20 @@ QByteArray configurationContext(const QString& documentKey)
         + documentKey.toUtf8();
 }
 
+#ifdef QGC_LINUX_CONFIGURATION_ENCRYPTION
+QString keyringError(DataProtector::Result result)
+{
+    switch (result) {
+    case DataProtector::Result::KeyringLocked:
+        return QObject::tr("The desktop keyring is locked. Unlock it in your system keyring manager and try again.");
+    case DataProtector::Result::DefaultKeyringMissing:
+        return QObject::tr("No default desktop keyring is configured.");
+    default:
+        return {};
+    }
+}
+#endif
+
 bool encryptDocument(
     const QString& keyId,
     const QString& documentKey,
@@ -338,6 +352,12 @@ bool ensureKey(const QString& directory, const QString& keyId, QString& error)
     if (status == Result::Success) {
         return true;
     }
+#ifdef QGC_LINUX_CONFIGURATION_ENCRYPTION
+    error = keyringError(status);
+    if (!error.isEmpty()) {
+        return false;
+    }
+#endif
     if (status != Result::KeyMissing) {
         error = QObject::tr("The configuration encryption service is unavailable.");
         return false;
@@ -345,7 +365,14 @@ bool ensureKey(const QString& directory, const QString& keyId, QString& error)
     if (!canInitializeKey(directory, error)) {
         return false;
     }
-    if (ConfigurationKeyStore::initializeKey(keyId) != Result::Success) {
+    const auto initialized = ConfigurationKeyStore::initializeKey(keyId);
+#ifdef QGC_LINUX_CONFIGURATION_ENCRYPTION
+    error = keyringError(initialized);
+    if (!error.isEmpty()) {
+        return false;
+    }
+#endif
+    if (initialized != Result::Success) {
         error = QObject::tr("Cannot initialize the configuration encryption key.");
         return false;
     }
@@ -602,6 +629,12 @@ bool encryptDocument(
         configurationContext(documentKey),
         candidate);
 
+#ifdef QGC_LINUX_CONFIGURATION_ENCRYPTION
+    error = keyringError(result);
+    if (!error.isEmpty()) {
+        return false;
+    }
+#endif
     if (result != DataProtector::Result::Success) {
         error = QObject::tr("Cannot encrypt the configuration document.");
         return false;
@@ -648,6 +681,12 @@ bool decryptDocument(
         error = QObject::tr(
             "The configuration encryption service is unavailable.");
         return false;
+#ifdef QGC_LINUX_CONFIGURATION_ENCRYPTION
+    case DataProtector::Result::KeyringLocked:
+    case DataProtector::Result::DefaultKeyringMissing:
+        error = keyringError(result);
+        return false;
+#endif
     case DataProtector::Result::Unsupported:
         error = QObject::tr(
             "Configuration encryption is not supported on this device.");

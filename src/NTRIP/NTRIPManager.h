@@ -32,6 +32,7 @@ class NTRIPManager : public QGCTool
     Q_PROPERTY(QVariantList configurations READ configurations NOTIFY configurationsChanged)
     Q_PROPERTY(bool storageReady READ storageReady NOTIFY storageReadyChanged)
     Q_PROPERTY(bool storageBusy READ storageBusy NOTIFY storageBusyChanged)
+    Q_PROPERTY(QString storageLoadError READ storageLoadError NOTIFY storageLoadErrorChanged)
     Q_PROPERTY(bool shutdownRequested READ shutdownRequested NOTIFY shutdownRequestedChanged)
     Q_PROPERTY(NTRIPConnection::State connectionState READ connectionState NOTIFY connectionStateChanged)
     Q_PROPERTY(bool receivingData READ receivingData NOTIFY receivingDataChanged)
@@ -57,6 +58,7 @@ public:
     QVariantList configurations() const;
     bool storageReady() const { return _storageReady; }
     bool storageBusy() const { return _storageBusy; }
+    QString storageLoadError() const { return _storageLoadError; }
     bool shutdownRequested() const;
     NTRIPConnection::State connectionState() const;
     bool receivingData() const;
@@ -83,6 +85,7 @@ signals:
     void configurationsChanged();
     void storageReadyChanged();
     void storageBusyChanged();
+    void storageLoadErrorChanged();
 
     void operationRejected(NTRIPManager::MutationResult result, const QString& message);
     void configurationOperationFinished(
@@ -137,6 +140,7 @@ private:
 
     bool _storageReady = false;
     bool _storageBusy = false;
+    QString _storageLoadError;
     ShutdownState _shutdownState = ShutdownState::Running;
 
     struct ConnessionSession {

@@ -178,11 +178,11 @@ Rectangle {
 
         QGCLabel {
             Layout.fillWidth: true
-            visible: _root._errorText.length > 0
+            visible: text.length > 0
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             color: qgcPal.warningText
-            text: _root._errorText
+            text: _root._errorText || (_root._manager.storageBusy ? "" : _root._manager.storageLoadError)
         }
 
         QGCLabel {

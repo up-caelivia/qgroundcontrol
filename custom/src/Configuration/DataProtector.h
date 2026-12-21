@@ -38,7 +38,11 @@ public:
         InvalidData = 1,
         KeyMissing = 2,
         BackendUnavailable = 3,
-        Unsupported = 4
+        Unsupported = 4,
+#ifdef QGC_LINUX_CONFIGURATION_ENCRYPTION
+        KeyringLocked = 5,
+        DefaultKeyringMissing = 6
+#endif
     };
 
     explicit DataProtector(QString keyId);

@@ -29,24 +29,24 @@ void freeItems(GList* items)
     g_list_free_full(items, g_object_unref);
 }
 
-CollectionPtr defaultCollection()
+Result defaultCollection(CollectionPtr& collection)
 {
     ServicePtr service(secret_service_get_sync(SECRET_SERVICE_NONE, nullptr, nullptr), g_object_unref);
     if (!service) {
-        return CollectionPtr(nullptr, g_object_unref);
-    }
-
-    CollectionPtr collection(
-        secret_collection_for_alias_sync(
-            service.get(), "default", SECRET_COLLECTION_NONE, nullptr, nullptr),
-        g_object_unref);
-
-    if (!collection || secret_collection_get_locked(collection.get())) {
-        collection.reset();
-        return collection;
+        return Result::BackendUnavailable;
     }
 
     GError* error = nullptr;
+    collection.reset(secret_collection_for_alias_sync(
+        service.get(), "default", SECRET_COLLECTION_NONE, nullptr, &error));
+    if (error) {
+        g_error_free(error);
+        return Result::BackendUnavailable;
+    }
+    if (!collection) {
+        return Result::DefaultKeyringMissing;
+    }
+
     CollectionPtr session(
         secret_collection_for_alias_sync(
             service.get(), "session", SECRET_COLLECTION_NONE, nullptr, &error),
@@ -54,14 +54,15 @@ CollectionPtr defaultCollection()
 
     if (error) {
         g_error_free(error);
-        collection.reset();
-    } else if (session && std::strcmp(
-                   g_dbus_proxy_get_object_path(G_DBUS_PROXY(collection.get())),
-                   g_dbus_proxy_get_object_path(G_DBUS_PROXY(session.get()))) == 0) {
-        collection.reset();
+        return Result::BackendUnavailable;
+    }
+    if (session && std::strcmp(
+            g_dbus_proxy_get_object_path(G_DBUS_PROXY(collection.get())),
+            g_dbus_proxy_get_object_path(G_DBUS_PROXY(session.get()))) == 0) {
+        return Result::BackendUnavailable;
     }
 
-    return collection;
+    return secret_collection_get_locked(collection.get()) ? Result::KeyringLocked : Result::Success;
 }
 
 AttributesPtr keyAttributes(const QString& keyId)
@@ -120,22 +121,30 @@ Result createItem(SecretCollection* collection, GHashTable* attributes)
         return Result::BackendUnavailable;
     }
 
+    GError* error = nullptr;
     ItemPtr item(
         secret_item_create_sync(
             collection, nullptr, attributes, itemLabel, secret.get(),
-            SECRET_ITEM_CREATE_NONE, nullptr, nullptr),
+            SECRET_ITEM_CREATE_NONE, nullptr, &error),
         g_object_unref);
 
-    return item ? Result::Success : Result::BackendUnavailable;
+    const bool locked = g_error_matches(error, SECRET_ERROR, SECRET_ERROR_IS_LOCKED);
+    g_clear_error(&error);
+    return item ? Result::Success : (locked ? Result::KeyringLocked : Result::BackendUnavailable);
 }
 
 } // namespace
 
 DataProtector::Result LinuxKeyStore::keyStatus(const QString& keyId)
 {
-    auto collection = defaultCollection();
-    if (keyId.isEmpty() || !collection) {
-        return DataProtector::Result::BackendUnavailable;
+    if (keyId.isEmpty()) {
+        return Result::BackendUnavailable;
+    }
+
+    CollectionPtr collection(nullptr, g_object_unref);
+    const auto collectionStatus = defaultCollection(collection);
+    if (collectionStatus != Result::Success) {
+        return collectionStatus;
     }
 
     const auto attributes = keyAttributes(keyId);
@@ -146,9 +155,14 @@ DataProtector::Result LinuxKeyStore::keyStatus(const QString& keyId)
 
 DataProtector::Result LinuxKeyStore::initializeKey(const QString& keyId)
 {
-    auto collection = defaultCollection();
-    if (keyId.isEmpty() || !collection) {
-        return DataProtector::Result::BackendUnavailable;
+    if (keyId.isEmpty()) {
+        return Result::BackendUnavailable;
+    }
+
+    CollectionPtr collection(nullptr, g_object_unref);
+    const auto collectionStatus = defaultCollection(collection);
+    if (collectionStatus != Result::Success) {
+        return collectionStatus;
     }
 
     const auto attributes = keyAttributes(keyId);
@@ -164,9 +178,14 @@ DataProtector::Result LinuxKeyStore::initializeKey(const QString& keyId)
 DataProtector::Result LinuxKeyStore::loadKey(
     const QString& keyId, SensitiveBuffer& key)
 {
-    auto collection = defaultCollection();
-    if (keyId.isEmpty() || !collection) {
-        return DataProtector::Result::BackendUnavailable;
+    if (keyId.isEmpty()) {
+        return Result::BackendUnavailable;
+    }
+
+    CollectionPtr collection(nullptr, g_object_unref);
+    const auto collectionStatus = defaultCollection(collection);
+    if (collectionStatus != Result::Success) {
+        return collectionStatus;
     }
 
     const auto attributes = keyAttributes(keyId);
@@ -176,7 +195,13 @@ DataProtector::Result LinuxKeyStore::loadKey(
         return status;
     }
 
-    if (!secret_item_load_secret_sync(item.get(), nullptr, nullptr)) {
+    GError* error = nullptr;
+    if (!secret_item_load_secret_sync(item.get(), nullptr, &error)) {
+        const bool locked = g_error_matches(error, SECRET_ERROR, SECRET_ERROR_IS_LOCKED);
+        g_clear_error(&error);
+        if (locked && defaultCollection(collection) == Result::KeyringLocked) {
+            return Result::KeyringLocked;
+        }
         return Result::BackendUnavailable;
     }
 
