@@ -206,11 +206,16 @@ bool JoystickAndroid::_getHat(int hat,int i) {
     return false;
 }
 
-static JoystickManager *_manager = nullptr;
+static const char kJniClassName[] {"org/mavlink/qgroundcontrol/QGCActivity"};
+static QMutex _managerMutex;
+static JoystickManager* _manager = nullptr;
 
 //helper method
 bool JoystickAndroid::init(JoystickManager *manager) {
-    _manager = manager;
+    {
+        QMutexLocker lock(&_managerMutex);
+        _manager = manager;
+    }
 
     //this gets list of all possible buttons - this is needed to check how many buttons our gamepad supports
     //instead of the whole logic below we could have just a simple array of hardcoded int values as these 'should' not change
@@ -248,19 +253,38 @@ bool JoystickAndroid::init(JoystickManager *manager) {
     ACTION_DOWN = QAndroidJniObject::getStaticField<jint>("android/view/KeyEvent", "ACTION_DOWN");
     ACTION_UP = QAndroidJniObject::getStaticField<jint>("android/view/KeyEvent", "ACTION_UP");
 
+    QAndroidJniObject::callStaticMethod<void>(kJniClassName, "replayBatteryPercentage", "()V");
     return true;
 }
 
-static const char kJniClassName[] {"org/mavlink/qgroundcontrol/QGCActivity"};
+void JoystickAndroid::detachManager(JoystickManager* manager)
+{
+    QMutexLocker lock(&_managerMutex);
+    if (_manager == manager) {
+        _manager = nullptr;
+    }
+}
 
 static void jniUpdateAvailableJoysticks(JNIEnv *envA, jobject thizA)
 {
     Q_UNUSED(envA);
     Q_UNUSED(thizA);
 
+    QMutexLocker lock(&_managerMutex);
     if (_manager != nullptr) {
         qCDebug(JoystickLog) << "jniUpdateAvailableJoysticks triggered";
         emit _manager->updateAvailableJoysticksSignal();
+    }
+}
+
+static void jniUpdateBatteryPercentage(JNIEnv *envA, jclass clazz, jint percentage)
+{
+    Q_UNUSED(envA);
+    Q_UNUSED(clazz);
+
+    QMutexLocker lock(&_managerMutex);
+    if (_manager != nullptr) {
+        emit _manager->batteryUpdateReceived(percentage);
     }
 }
 
@@ -270,7 +294,8 @@ void JoystickAndroid::setNativeMethods()
 
     //  REGISTER THE C++ FUNCTION WITH JNI
     JNINativeMethod javaMethods[] {
-        {"nativeUpdateAvailableJoysticks", "()V", reinterpret_cast<void *>(jniUpdateAvailableJoysticks)}
+        { "nativeUpdateAvailableJoysticks", "()V", reinterpret_cast<void *>(jniUpdateAvailableJoysticks) },
+        { "nativeUpdateBatteryPercentage", "(I)V", reinterpret_cast<void *>(jniUpdateBatteryPercentage) }
     };
 
     clear_jni_exception();

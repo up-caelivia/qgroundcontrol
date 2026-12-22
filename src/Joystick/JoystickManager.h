@@ -36,6 +36,8 @@ public:
     Q_PROPERTY(Joystick* activeJoystick READ activeJoystick WRITE setActiveJoystick NOTIFY activeJoystickChanged)
     Q_PROPERTY(QString activeJoystickName READ activeJoystickName WRITE setActiveJoystickName NOTIFY activeJoystickNameChanged)
 
+    Q_PROPERTY(int batteryPercentage READ batteryPercentage NOTIFY batteryPercentageChanged)
+
     /// List of available joysticks
     QVariantList joysticks();
     /// List of available joystick names
@@ -45,6 +47,8 @@ public:
     Joystick* activeJoystick(void);
     /// Set active joystick
     void setActiveJoystick(Joystick* joystick);
+
+    int batteryPercentage() const { return _batteryPercentage; }
 
     QString activeJoystickName(void);
     bool setActiveJoystickName(const QString& name);
@@ -62,9 +66,13 @@ signals:
     void activeJoystickNameChanged(const QString& name);
     void availableJoysticksChanged(void);
     void updateAvailableJoysticksSignal();
+    void batteryUpdateReceived(int batteryPercentage);
+    void batteryPercentageChanged(int batteryPercentage);
+    void crossedBatteryThreshold(int thresholdPercentage);
 
 private slots:
     void _updateAvailableJoysticks(void);
+    void _updateBatteryPercentage(int percentage);
 
 private:
     void _setActiveJoystickFromSettings(void);
@@ -79,4 +87,6 @@ private:
 
     int _joystickCheckTimerCounter;
     QTimer _joystickCheckTimer;
+
+    int _batteryPercentage = -1;
 };

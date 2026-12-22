@@ -61,6 +61,7 @@ import android.os.Bundle;
 import android.bluetooth.BluetoothDevice;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
+import android.os.BatteryManager;
 
 import com.hoho.android.usbserial.driver.*;
 import org.qtproject.qt5.android.bindings.QtActivity;
@@ -178,11 +179,40 @@ public class QGCActivity extends QtActivity
             }
         };
 
+    private static int _batteryPercentage = -1;
+
+    private final static BroadcastReceiver _batteryReceiver = new BroadcastReceiver() {
+        public void onReceive(Context context, Intent intent) {
+            if (!Intent.ACTION_BATTERY_CHANGED.equals(intent.getAction())) {
+                return;
+            }
+
+            int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+            int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+            boolean present = intent.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true);
+
+            synchronized (QGCActivity.class) {
+                _batteryPercentage = present && scale > 0 && level >= 0 && level <= scale
+                        ? (int) (100L * level / scale) : -1;
+                Log.i(TAG, "Battery diagnostic: received percentage=" + _batteryPercentage);
+                replayBatteryPercentage();
+            }
+        }
+    };
+
+    private static synchronized void replayBatteryPercentage() {
+        Log.i(TAG, "Battery diagnostic: replay percentage=" + _batteryPercentage);
+        if (_batteryPercentage >= 0) {
+            nativeUpdateBatteryPercentage(_batteryPercentage);
+        }
+    }
+
     // Native C++ functions which connect back to QSerialPort code
     private static native void nativeDeviceHasDisconnected(long userData);
     private static native void nativeDeviceException(long userData, String messageA);
     private static native void nativeDeviceNewData(long userData, byte[] dataA);
     private static native void nativeUpdateAvailableJoysticks();
+    private static native void nativeUpdateBatteryPercentage(int percentage);
 
     // Native C++ functions called to log output
     public static native void qgcLogDebug(String message);
@@ -216,13 +246,18 @@ public class QGCActivity extends QtActivity
         _usbManager = (UsbManager)_instance.getSystemService(Context.USB_SERVICE);
 
         // Register for USB Detach and USB Permission intent
-        IntentFilter filter = new IntentFilter();
-        filter.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);
-        filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
-        filter.addAction(ACTION_USB_PERMISSION);
-        filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
-        filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
-        _instance.registerReceiver(_instance._usbReceiver, filter);
+        IntentFilter filterUsb = new IntentFilter();
+        filterUsb.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);
+        filterUsb.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
+        filterUsb.addAction(ACTION_USB_PERMISSION);
+        filterUsb.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
+        filterUsb.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
+        _instance.registerReceiver(_instance._usbReceiver, filterUsb);
+
+        // Register for Battery changes intent
+        IntentFilter filterBattery = new IntentFilter();
+        filterBattery.addAction(Intent.ACTION_BATTERY_CHANGED);
+        _instance.registerReceiver(_instance._batteryReceiver, filterBattery);
 
         // Create intent for usb permission request
         int intentFlags = 0;
@@ -247,7 +282,7 @@ public class QGCActivity extends QtActivity
             taiSync = new TaiSync();
 
             IntentFilter accessoryFilter = new IntentFilter(ACTION_USB_PERMISSION);
-            filter.addAction(UsbManager.ACTION_USB_ACCESSORY_DETACHED);
+            filterUsb.addAction(UsbManager.ACTION_USB_ACCESSORY_DETACHED);
             registerReceiver(mOpenAccessoryReceiver, accessoryFilter);
 
             probeAccessoriesTimer = new Timer();
@@ -278,6 +313,8 @@ public class QGCActivity extends QtActivity
         if (probeAccessoriesTimer != null) {
             probeAccessoriesTimer.cancel();
         }
+        unregisterReceiver(_usbReceiver);
+        unregisterReceiver(_batteryReceiver);
         unregisterReceiver(mOpenAccessoryReceiver);
         try {
             if (_wifiMulticastLock != null) {

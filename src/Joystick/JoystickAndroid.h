@@ -20,6 +20,7 @@ public:
     ~JoystickAndroid();
 
     static bool init(JoystickManager *manager);
+    static void detachManager(JoystickManager* manager);
 
     static void setNativeMethods();
 

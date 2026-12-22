@@ -10,6 +10,7 @@
 
 #include "JoystickManager.h"
 #include "QGCApplication.h"
+#include "AudioOutput.h"
 
 #include <QQmlEngine>
 
@@ -27,14 +28,36 @@ QGC_LOGGING_CATEGORY(JoystickManagerLog, "JoystickManagerLog")
 const char * JoystickManager::_settingsGroup =              "JoystickManager";
 const char * JoystickManager::_settingsKeyActiveJoystick =  "ActiveJoystick";
 
+namespace {
+
+constexpr int batteryThresholds[] = {5, 10, 15, 20};
+
+int crossedThreshold(int previousPercentage, int percentage)
+{
+    for (int threshold : batteryThresholds) {
+        if (percentage <= threshold && (previousPercentage == -1 || previousPercentage > threshold)) {
+            return threshold;
+        }
+    }
+
+    return -1;
+}
+
+} // namespace
+
 JoystickManager::JoystickManager(QGCApplication* app, QGCToolbox* toolbox)
     : QGCTool(app, toolbox)
     , _activeJoystick(nullptr)
     , _multiVehicleManager(nullptr)
 {
+    connect(this, &JoystickManager::batteryUpdateReceived,
+            this, &JoystickManager::_updateBatteryPercentage, Qt::QueuedConnection);
 }
 
 JoystickManager::~JoystickManager() {
+#ifdef __android__
+    JoystickAndroid::detachManager(this);
+#endif
     QMap<QString, Joystick*>::iterator i;
     for (i = _name2JoystickMap.begin(); i != _name2JoystickMap.end(); ++i) {
         qCDebug(JoystickManagerLog) << "Releasing joystick:" << i.key();
@@ -217,6 +240,23 @@ void JoystickManager::_updateAvailableJoysticks()
         _joystickCheckTimer.stop();
     }
 #endif
+}
+
+void JoystickManager::_updateBatteryPercentage(int percentage)
+{
+    if (percentage < 0
+        || percentage > 100
+        || _batteryPercentage == percentage) {
+        return;
+    }
+
+    const int threshold = crossedThreshold(_batteryPercentage, percentage);
+    _batteryPercentage = percentage;
+    emit batteryPercentageChanged(percentage);
+    if (threshold != -1) {
+        emit crossedBatteryThreshold(threshold);
+        _toolbox->audioOutput()->say(tr("Controller battery %1 percent").arg(threshold));
+    }
 }
 
 void JoystickManager::restartJoystickCheckTimer()
