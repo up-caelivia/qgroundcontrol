@@ -110,12 +110,16 @@ Item {
                     anchors.horizontalCenter:   voltValue.horizontalCenter
                     color:                       getBatteryColor()          //qgcPal.buttonText
                     text:                       getBatteryPercentageText()
+                    font.pointSize: ScreenTools.smallFontPointSize * 1.3
+                    font.family:    ScreenTools.demiboldFontFamily
                 }
 
                 QGCLabel {
                     id:         voltValue
                     color:                       getBatteryColor()          //qgcPal.buttonText
                     text: battery.voltage.valueString + " " + battery.voltage.units
+                    font.pointSize: ScreenTools.smallFontPointSize * 1.3
+                    font.family:    ScreenTools.demiboldFontFamily
                 }
             }
 
