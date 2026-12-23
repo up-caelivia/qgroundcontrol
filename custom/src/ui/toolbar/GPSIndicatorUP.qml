@@ -123,10 +123,12 @@ Item {
         spacing: ScreenTools.defaultFontPixelHeight * 0.1
 
         QGCLabel {
-            anchors.horizontalCenter:   gpsValuesColumn.horizontalCenter
-            visible:                    _activeVehicle
-            color:                      Constants.isABLUOApp ? qgcPal.text : qgcPal.buttonText
-            text:                       _activeVehicle ? _activeVehicle.gps.count.valueString : ""
+            anchors.horizontalCenter: gpsValuesColumn.horizontalCenter
+            visible: _activeVehicle
+            color: Constants.isABLUOApp ? qgcPal.text : qgcPal.buttonText
+            text: _activeVehicle ? _activeVehicle.gps.count.valueString : ""
+            font.pointSize: ScreenTools.smallFontPointSize * 1.3
+            font.family: ScreenTools.demiboldFontFamily
         }
 
         Rectangle {

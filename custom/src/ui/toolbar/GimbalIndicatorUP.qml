@@ -341,9 +341,9 @@ Item {
                 return ""
             }
             if (activeGimbal.retracted) {
-                return "/gimbal/payload_retract.svg"
+                return "/custom/img/payload_retract.svg"
             }
-            return activeGimbal.yawLock ? "/gimbal/payload_yawlocked.svg" : "/gimbal/payload_yawfollow.svg"
+            return activeGimbal.yawLock ? "/custom/img/payload_yawlocked.svg" : "/custom/img/payload_yawfollow.svg"
         }
         fillMode:                Image.PreserveAspectFit
         sourceSize.height:       height

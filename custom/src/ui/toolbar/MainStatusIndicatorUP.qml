@@ -58,8 +58,6 @@ RowLayout {
             id: statusContent
         
             anchors.fill: parent
-/*             anchors.leftMargin: _spacing
-            anchors.rightMargin: _spacing */
             spacing: _spacing
 
             Rectangle {
@@ -87,7 +85,7 @@ RowLayout {
 
                 Layout.alignment: Qt.AlignVCenter
                 font.family: ScreenTools.demiboldFontFamily
-                font.pointSize: ScreenTools.defaultFontPointSize
+                font.pointSize: ScreenTools.smallFontPointSize * 1.3
 
                 property string _commLostText:      qsTr("Link Lost")
                 property string _readyToFlyText:    qsTr("Ready To Fly")
