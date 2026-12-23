@@ -68,7 +68,6 @@ signals:
     void updateAvailableJoysticksSignal();
     void batteryUpdateReceived(int batteryPercentage);
     void batteryPercentageChanged(int batteryPercentage);
-    void crossedBatteryThreshold(int thresholdPercentage);
 
 private slots:
     void _updateAvailableJoysticks(void);

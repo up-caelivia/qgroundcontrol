@@ -11,7 +11,10 @@
 #include "JoystickManager.h"
 #include "QGCApplication.h"
 #include "AudioOutput.h"
+#include "UASMessageHandler.h"
+#include "Vehicle.h"
 
+#include <QDebug>
 #include <QQmlEngine>
 
 #ifndef __mobile__
@@ -30,18 +33,7 @@ const char * JoystickManager::_settingsKeyActiveJoystick =  "ActiveJoystick";
 
 namespace {
 
-constexpr int batteryThresholds[] = {5, 10, 15, 20};
-
-int crossedThreshold(int previousPercentage, int percentage)
-{
-    for (int threshold : batteryThresholds) {
-        if (percentage <= threshold && (previousPercentage == -1 || previousPercentage > threshold)) {
-            return threshold;
-        }
-    }
-
-    return -1;
-}
+constexpr int lowBatteryPercentage = 15;
 
 } // namespace
 
@@ -250,12 +242,18 @@ void JoystickManager::_updateBatteryPercentage(int percentage)
         return;
     }
 
-    const int threshold = crossedThreshold(_batteryPercentage, percentage);
+    const int previousPercentage = _batteryPercentage;
     _batteryPercentage = percentage;
     emit batteryPercentageChanged(percentage);
-    if (threshold != -1) {
-        emit crossedBatteryThreshold(threshold);
-        _toolbox->audioOutput()->say(tr("Controller battery %1 percent").arg(threshold));
+
+    if (percentage <= lowBatteryPercentage && percentage < previousPercentage) {
+        const QString message = tr("Controller battery %1%").arg(percentage);
+        qInfo().noquote() << message;
+        if (Vehicle* vehicle = _multiVehicleManager->activeVehicle()) {
+            _toolbox->uasMessageHandler()->handleTextMessage(
+                vehicle->id(), vehicle->defaultComponentId(), MAV_SEVERITY_INFO, message.toHtmlEscaped(), {});
+        }
+        _toolbox->audioOutput()->say(tr("Controller battery %1 percent").arg(percentage));
     }
 }
 

@@ -194,14 +194,12 @@ public class QGCActivity extends QtActivity
             synchronized (QGCActivity.class) {
                 _batteryPercentage = present && scale > 0 && level >= 0 && level <= scale
                         ? (int) (100L * level / scale) : -1;
-                Log.i(TAG, "Battery diagnostic: received percentage=" + _batteryPercentage);
                 replayBatteryPercentage();
             }
         }
     };
 
     private static synchronized void replayBatteryPercentage() {
-        Log.i(TAG, "Battery diagnostic: replay percentage=" + _batteryPercentage);
         if (_batteryPercentage >= 0) {
             nativeUpdateBatteryPercentage(_batteryPercentage);
         }
