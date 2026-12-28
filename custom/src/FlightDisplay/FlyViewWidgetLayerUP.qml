@@ -287,6 +287,7 @@ Item {
         anchors.right: parent.right
         anchors.rightMargin: _root._rightControlMargin
         buttonSize: _root.rightControlWidth
+        visible: _activeVehicle && QGroundControl.videoManager.streaming
 
         readonly property real _availableTop: _toolsMargin + Math.max(
             _totalToolInsets.topEdgeRightInset,
