@@ -163,6 +163,7 @@ public:
     Q_PROPERTY(AutoPilotPlugin*     autopilot                   MEMBER _autopilotPlugin                                             CONSTANT)
     Q_PROPERTY(QGeoCoordinate       coordinate                  READ coordinate                                                     NOTIFY coordinateChanged)
     Q_PROPERTY(QGeoCoordinate       homePosition                READ homePosition                                                   NOTIFY homePositionChanged)
+    Q_PROPERTY(bool                 homePositionManuallyConfirmed READ homePositionManuallyConfirmed                                 NOTIFY homePositionManuallyConfirmedChanged)
     Q_PROPERTY(QGeoCoordinate       armedPosition               READ armedPosition                                                  NOTIFY armedPositionChanged)
     Q_PROPERTY(bool                 armed                       READ armed                      WRITE setArmedShowError             NOTIFY armedChanged)
     Q_PROPERTY(bool                 autoDisarm                  READ autoDisarm                                                     NOTIFY autoDisarmChanged)
@@ -520,6 +521,7 @@ public:
 
 
     QGeoCoordinate homePosition();
+    bool homePositionManuallyConfirmed() const { return _homePositionManuallyConfirmed; }
 
     bool armed              () const{ return _armed; }
     void setArmed           (bool armed, bool showError);
@@ -934,6 +936,7 @@ signals:
     void joystickEnabledChanged         (bool enabled);
     void mavlinkMessageReceived         (const mavlink_message_t& message);
     void homePositionChanged            (const QGeoCoordinate& homePosition);
+    void homePositionManuallyConfirmedChanged();
     void armedPositionChanged();
     void armedChanged                   (bool armed);
     void flightModeChanged              (const QString& flightMode);
@@ -1132,6 +1135,9 @@ private:
 
     static void _rebootCommandResultHandler(void* resultHandlerData, int compId, const mavlink_command_ack_t& ack, MavCmdResultFailureCode_t failureCode);
 
+    void _checkManualHomeConfirmation   ();
+    static void _setHomeCommandResultHandler(void* resultHandlerData, int compId, const mavlink_command_ack_t& ack, MavCmdResultFailureCode_t failureCode);
+
     int     _id;                    ///< Mavlink system id
     int     _defaultComponentId;
     bool    _offlineEditingVehicle = false; ///< true: This Vehicle is a "disconnected" vehicle for ui use while offline editing
@@ -1155,6 +1161,15 @@ private:
 
     QGeoCoordinate  _coordinate;
     QGeoCoordinate  _homePosition;
+
+    typedef struct {
+        QGeoCoordinate coordinate;
+        bool accepted = false;
+        bool reported = false;
+    } ManualHomeRequest;
+    ManualHomeRequest _manualHomeRequest;
+
+    bool            _homePositionManuallyConfirmed = false;
     QGeoCoordinate  _armedPosition;
 
     UASInterface*   _mav = nullptr;

@@ -1563,7 +1563,21 @@ void Vehicle::_handleHomePosition(mavlink_message_t& message)
     QGeoCoordinate newHomePosition (homePos.latitude / 10000000.0,
                                     homePos.longitude / 10000000.0,
                                     homePos.altitude / 1000.0);
+    constexpr double toleranceMeters = 1.0;
+    if (_homePositionManuallyConfirmed && newHomePosition.isValid() &&
+        newHomePosition.distanceTo(_homePosition) > toleranceMeters) {
+        _homePositionManuallyConfirmed = false;
+        emit homePositionManuallyConfirmedChanged();
+    }
+
     _setHomePosition(newHomePosition);
+
+    if (_manualHomeRequest.coordinate.isValid()) {
+        _manualHomeRequest.reported =
+            newHomePosition.isValid() &&
+            newHomePosition.distanceTo(_manualHomeRequest.coordinate) <= toleranceMeters;
+        _checkManualHomeConfirmation();
+    }
 }
 
 void Vehicle::_updateArmed(bool armed)
@@ -4246,18 +4260,33 @@ void Vehicle::_doSetHomeTerrainReceived(bool success, QList<double> heights)
         double terrainAltitude = heights[0];
         // Coord and terrain alt sanity check
         if (_doSetHomeCoordinate.isValid() && terrainAltitude <= SET_HOME_TERRAIN_ALT_MAX && terrainAltitude >= SET_HOME_TERRAIN_ALT_MIN) {
-            sendMavCommand(
-                        defaultComponentId(),
-                        MAV_CMD_DO_SET_HOME,
-                        true, // show error if fails
-                        0,
-                        0,
-                        0,
-                        static_cast<float>(qQNaN()),
-                        _doSetHomeCoordinate.latitude(),
-                        _doSetHomeCoordinate.longitude(),
-                        terrainAltitude);
+            if (!vehicleLinkManager()->primaryLink().lock()) {
+                qgcApp()->showAppMessage(tr("Set Home failed: vehicle link unavailable."));
+            } else if (isMavCommandPending(defaultComponentId(), MAV_CMD_DO_SET_HOME)) {
+                qgcApp()->showAppMessage(tr("Set Home failed: waiting for a previous command."));
+            } else {
+                const float latitude = static_cast<float>(_doSetHomeCoordinate.latitude());
+                const float longitude = static_cast<float>(_doSetHomeCoordinate.longitude());
 
+                _manualHomeRequest = {};
+                _manualHomeRequest.coordinate = QGeoCoordinate(latitude, longitude);
+
+                Vehicle::MavCmdAckHandlerInfo_s handlerInfo = {};
+                handlerInfo.resultHandler = _setHomeCommandResultHandler;
+                handlerInfo.resultHandlerData = this;
+
+                sendMavCommandWithHandler(
+                            &handlerInfo,
+                            defaultComponentId(),
+                            MAV_CMD_DO_SET_HOME,
+                            0,
+                            0,
+                            0,
+                            static_cast<float>(qQNaN()),
+                            latitude,
+                            longitude,
+                            terrainAltitude);
+            }
         } else if (_doSetHomeCoordinate.isValid()) {
             qCDebug(VehicleLog) << "_doSetHomeTerrainReceived: internal error, elevation data out of limits ";
         } else {
@@ -4507,5 +4536,50 @@ void Vehicle::sendGripperAction(GRIPPER_OPTIONS gripperOption)
             break;
         default: 
         break;
+    }
+}
+
+void Vehicle::_setHomeCommandResultHandler(
+    void* resultHandlerData,
+    int compId,
+    const mavlink_command_ack_t& ack,
+    MavCmdResultFailureCode_t failureCode)
+{
+    Q_UNUSED(compId);
+
+    Vehicle* vehicle = static_cast<Vehicle*>(resultHandlerData);
+
+    if (failureCode == MavCmdResultCommandResultOnly
+        && ack.result == MAV_RESULT_ACCEPTED) {
+        vehicle->_manualHomeRequest.accepted = true;
+        vehicle->_checkManualHomeConfirmation();
+        return;
+    }
+
+    switch (failureCode) {
+    case MavCmdResultCommandResultOnly:
+        qCDebug(VehicleLog) << "MAV_CMD_DO_SET_HOME error: " << ack.result;
+        break;
+    case MavCmdResultFailureNoResponseToCommand:
+        qCDebug(VehicleLog) << "MAV_CMD_DO_SET_HOME failed: no response from vehicle";
+        break;
+    case MavCmdResultFailureDuplicateCommand:
+        qCDebug(VehicleLog) << "MAV_CMD_DO_SET_HOME failed: duplicate command";
+        break;
+    }
+
+    vehicle->_manualHomeRequest = {};
+    qgcApp()->showAppMessage(tr("Vehicle set home operation failed."));
+}
+
+void Vehicle::_checkManualHomeConfirmation()
+{
+    if (_manualHomeRequest.accepted && _manualHomeRequest.reported) {
+        if (!_homePositionManuallyConfirmed) {
+            _homePositionManuallyConfirmed = true;
+            emit homePositionManuallyConfirmedChanged();
+        }
+        // Struct cleanup
+        _manualHomeRequest = {};
     }
 }

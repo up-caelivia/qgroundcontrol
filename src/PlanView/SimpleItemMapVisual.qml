@@ -126,7 +126,9 @@ Item {
 
         MissionItemIndicator {
             coordinate:     _missionItem.coordinate
-            visible:        _missionItem.specifiesCoordinate
+            visible:        _missionItem.specifiesCoordinate &&
+                            (map.planView || !_missionItem.homePosition ||
+                             (vehicle && (vehicle.armed || vehicle.homePositionManuallyConfirmed)))
             z:              QGroundControl.zOrderMapItems
             missionItem:    _missionItem
             sequenceNumber: _missionItem.sequenceNumber
