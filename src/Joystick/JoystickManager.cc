@@ -31,19 +31,23 @@ QGC_LOGGING_CATEGORY(JoystickManagerLog, "JoystickManagerLog")
 const char * JoystickManager::_settingsGroup =              "JoystickManager";
 const char * JoystickManager::_settingsKeyActiveJoystick =  "ActiveJoystick";
 
+#ifdef __android__
 namespace {
 
 constexpr int lowBatteryPercentage = 15;
 
 } // namespace
+#endif
 
 JoystickManager::JoystickManager(QGCApplication* app, QGCToolbox* toolbox)
     : QGCTool(app, toolbox)
     , _activeJoystick(nullptr)
     , _multiVehicleManager(nullptr)
 {
+#ifdef __android__
     connect(this, &JoystickManager::batteryUpdateReceived,
             this, &JoystickManager::_updateBatteryPercentage, Qt::QueuedConnection);
+#endif
 }
 
 JoystickManager::~JoystickManager() {
@@ -157,6 +161,9 @@ void JoystickManager::setActiveJoystick(Joystick* joystick)
     }
 
     _activeJoystick = joystick;
+#ifdef __sdljoystick__
+    _sdlBatteryWarning = BatteryWarning::NoWarning;
+#endif
 
     if (_activeJoystick != nullptr) {
         qCDebug(JoystickManagerLog) << "Set active:" << _activeJoystick->name();
@@ -225,6 +232,7 @@ void JoystickManager::_updateAvailableJoysticks()
             break;
         }
     }
+    _updateSDLBattery();
 #elif defined(__android__)
     _joystickCheckTimerCounter--;
     _setActiveJoystickFromSettings();
@@ -233,6 +241,42 @@ void JoystickManager::_updateAvailableJoysticks()
     }
 #endif
 }
+
+#ifdef __sdljoystick__
+
+void JoystickManager::_updateSDLBattery()
+{
+    if (!_activeJoystick) {
+        return;
+    }
+
+    const auto* joystick = static_cast<const JoystickSDL*>(_activeJoystick);
+    switch (joystick->_batteryPowerLevel.load()) {
+    case SDL_JOYSTICK_POWER_MEDIUM:
+    case SDL_JOYSTICK_POWER_FULL:
+        _sdlBatteryWarning = BatteryWarning::NoWarning;
+        break;
+    case SDL_JOYSTICK_POWER_LOW:
+        if (_sdlBatteryWarning == BatteryWarning::NoWarning) {
+            _sdlBatteryWarning = BatteryWarning::Low;
+            const QString message = tr("Controller battery low");
+            _announceBattery(message, message);
+        }
+        break;
+    case SDL_JOYSTICK_POWER_EMPTY:
+        if (_sdlBatteryWarning != BatteryWarning::Critical) {
+            _sdlBatteryWarning = BatteryWarning::Critical;
+            const QString message = tr("Controller battery critical");
+            _announceBattery(message, message);
+        }
+        break;
+    default:
+        // An unavailable reading does not clear a warning already given.
+        break;
+    }
+}
+
+#elif defined(__android__)
 
 void JoystickManager::_updateBatteryPercentage(int percentage)
 {
@@ -247,14 +291,21 @@ void JoystickManager::_updateBatteryPercentage(int percentage)
     emit batteryPercentageChanged(percentage);
 
     if (percentage <= lowBatteryPercentage && percentage < previousPercentage) {
-        const QString message = tr("Controller battery %1%").arg(percentage);
-        qInfo().noquote() << message;
-        if (Vehicle* vehicle = _multiVehicleManager->activeVehicle()) {
-            _toolbox->uasMessageHandler()->handleTextMessage(
-                vehicle->id(), vehicle->defaultComponentId(), MAV_SEVERITY_INFO, message.toHtmlEscaped(), {});
-        }
-        _toolbox->audioOutput()->say(tr("Controller battery %1 percent").arg(percentage));
+        _announceBattery(tr("Controller battery %1%").arg(percentage),
+                         tr("Controller battery %1 percent").arg(percentage));
     }
+}
+
+#endif
+
+void JoystickManager::_announceBattery(const QString& logMessage, const QString& spokenMessage)
+{
+    qInfo().noquote() << logMessage;
+    if (Vehicle* vehicle = _multiVehicleManager->activeVehicle()) {
+        _toolbox->uasMessageHandler()->handleTextMessage(
+            vehicle->id(), vehicle->defaultComponentId(), MAV_SEVERITY_INFO, logMessage.toHtmlEscaped(), {});
+    }
+    _toolbox->audioOutput()->say(spokenMessage);
 }
 
 void JoystickManager::restartJoystickCheckTimer()

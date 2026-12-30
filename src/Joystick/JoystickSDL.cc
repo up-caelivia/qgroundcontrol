@@ -1,9 +1,32 @@
 #include "JoystickSDL.h"
 
+#include "Joystick.h"
 #include "QGCApplication.h"
+#include "SDL_joystick.h"
 
 #include <QQmlEngine>
 #include <QTextStream>
+#include <atomic>
+
+namespace {
+
+constexpr qint64 batteryUpdateInterval = 1000;
+
+void updateBatteryPowerLevel(SDL_Joystick* joystick, QElapsedTimer* timer,
+                             std::atomic<SDL_JoystickPowerLevel>* battery)
+{
+    if (!joystick || !SDL_JoystickGetAttached(joystick)) {
+        battery->store(SDL_JOYSTICK_POWER_UNKNOWN);
+        timer->invalidate();
+        return;
+    }
+    if (!timer->isValid() || timer->elapsed() >= batteryUpdateInterval) {
+        timer->start();
+        battery->store(SDL_JoystickCurrentPowerLevel(joystick));
+    }
+}
+
+}; // namespace
 
 JoystickSDL::JoystickSDL(const QString& name, int axisCount, int buttonCount, int hatCount, int index, bool isGameController, MultiVehicleManager* multiVehicleManager)
     : Joystick(name,axisCount,buttonCount,hatCount,multiVehicleManager)
@@ -117,6 +140,8 @@ bool JoystickSDL::_open(void) {
 
     qCDebug(JoystickLog) << "Opened joystick at" << sdlJoystick;
 
+    _batteryCheckTimer.invalidate();
+
     return true;
 }
 
@@ -144,12 +169,15 @@ void JoystickSDL::_close(void) {
 
     sdlJoystick   = nullptr;
     sdlController = nullptr;
+    _batteryCheckTimer.invalidate();
+    _batteryPowerLevel.store(SDL_JOYSTICK_POWER_UNKNOWN);
 }
 
 bool JoystickSDL::_update(void)
 {
     SDL_JoystickUpdate();
     SDL_GameControllerUpdate();
+    updateBatteryPowerLevel(sdlJoystick, &_batteryCheckTimer, &_batteryPowerLevel); 
     return true;
 }
 

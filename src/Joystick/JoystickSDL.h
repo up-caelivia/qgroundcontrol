@@ -17,6 +17,7 @@
 #include "MultiVehicleManager.h"
 
 #include <SDL.h>
+#include <atomic>
 
 /// @brief SDL Joystick Interface
 class JoystickSDL : public Joystick
@@ -34,6 +35,8 @@ public:
     // bool requiresCalibration(void) final { return !_isGameController; }
 
 private:
+    friend class JoystickManager;
+
     static void _loadGameControllerMappings();
 
     bool _open      () final;
@@ -49,5 +52,8 @@ private:
 
     bool    _isGameController;
     int     _index;      ///< Index for SDL_JoystickOpen
+
+    QElapsedTimer _batteryCheckTimer;
+    std::atomic<SDL_JoystickPowerLevel> _batteryPowerLevel{SDL_JOYSTICK_POWER_UNKNOWN};
 
 };

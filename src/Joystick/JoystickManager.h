@@ -71,10 +71,20 @@ signals:
 
 private slots:
     void _updateAvailableJoysticks(void);
+#ifdef __android__
     void _updateBatteryPercentage(int percentage);
+#endif
 
 private:
     void _setActiveJoystickFromSettings(void);
+    void _announceBattery(const QString& logMessage, const QString& spokenMessage);
+
+#ifndef __mobile__
+    enum class BatteryWarning { NoWarning, Low, Critical };
+
+    void _updateSDLBattery(void);
+    BatteryWarning _sdlBatteryWarning = BatteryWarning::NoWarning;
+#endif
 
 private:
     Joystick*                   _activeJoystick;
